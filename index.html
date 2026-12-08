@@ -24,7 +24,7 @@ canvas#overlay{position:absolute;inset:0;width:100%;height:100%;pointer-events:n
 <div class="row"><button id="cam">เปิดกล้อง</button><label>เปิดไฟล์ <input id="file" type="file" accept="video/*,audio/*"></label>
  <input id="url" placeholder="ลิงก์ HLS https://….m3u8"><button id="load">เปิดลิงก์</button></div>
 <div id="status" role="status">เลือกกล้อง ไฟล์ หรือลิงก์</div>
-<div id="stage"><video id="video" controls playsinline muted crossorigin="anonymous"></video><canvas id="overlay"></canvas></div>
+<div id="stage"><video id="video" controls playsinline muted></video><canvas id="overlay"></canvas></div>
 <div id="timeline"></div>
 <div class="row"><button data-skip="-10">-10 วิ</button><button data-skip="-5">-5 วิ</button><button data-skip="-0.0333">&lt;</button><button data-skip="0.0333">&gt;</button><button data-skip="5">+5 วิ</button><button data-skip="10">+10 วิ</button><select id="speed" aria-label="ความเร็ว"></select></div>
 <div class="row"><button id="ai" aria-pressed="false">วิเคราะห์ AI</button><button id="light" aria-pressed="false">เพิ่มความสว่าง</button><button id="snap">ถ่ายภาพ</button><label><input id="boxes" type="checkbox" checked> ติดกรอบและเวลา</label><button id="rec" aria-pressed="false">บันทึก</button></div>
@@ -39,7 +39,7 @@ canvas#overlay{position:absolute;inset:0;width:100%;height:100%;pointer-events:n
 const $ = id => document.getElementById(id);
 const video = $("video"), overlay = $("overlay"), ctx = overlay.getContext("2d");
 const KINDS = ["person", "car", "motorcycle", "bus", "truck"];
-let models, hls, recorder, source = "", session = 0, on = false, target = null, events = [], tracks = [], nextId = 1;
+let picked = null, models, hls, recorder, source = "", session = 0, on = false, target = null, events = [], tracks = [], nextId = 1;
 const say = text => $("status").textContent = text;
 const matches = e => target && e.desc && faceapi.euclideanDistance(target, e.desc) < 0.5;
 
@@ -55,7 +55,7 @@ function reset(name) {
   if (recorder?.state === "recording") recorder.stop();
   hls?.destroy(); hls = null;
   video.srcObject?.getTracks().forEach(t => t.stop());
-  video.srcObject = null; video.removeAttribute("src"); video.load();
+  video.srcObject = null; video.removeAttribute("src"); video.removeAttribute("crossorigin"); picked = null; video.load();
   source = name; session++; tracks = [];
   ctx.clearRect(0, 0, overlay.width, overlay.height);
   render(); say(name);
@@ -69,16 +69,38 @@ $("file").onchange = e => {
   const f = e.target.files[0];
   if (!f) return;
   reset(f.name);
+  picked = f;
   video.src = URL.createObjectURL(f);
 };
 $("load").onclick = () => {
   const url = $("url").value.trim();
   if (!url) return;
   reset(url);
+  video.crossOrigin = "anonymous";
   if (window.Hls && Hls.isSupported()) { hls = new Hls(); hls.loadSource(url); hls.attachMedia(video); hls.on(Hls.Events.ERROR, (_, d) => d.fatal && say("เปิดลิงก์ไม่ได้ (ต้องเป็น https และอนุญาต CORS)")); }
   else video.src = url;
 };
-video.onerror = () => video.getAttribute("src") && say("เบราว์เซอร์เล่นไฟล์นี้ไม่ได้ ให้แปลงเป็น MP4 (H.264) ก่อน");
+async function diagnose(f) {
+  const text = async b => new TextDecoder("latin1").decode(await b.arrayBuffer());
+  const head = await text(f.slice(0, 4e6)), all = head + await text(f.slice(Math.max(0, f.size - 8e6)));
+  if (head.startsWith("IMKH")) return "ไฟล์รูปแบบเฉพาะของ Hikvision (ไม่ใช่ MP4 จริง)";
+  if (head.startsWith("DHAV")) return "ไฟล์รูปแบบเฉพาะของ Dahua (ไม่ใช่ MP4 จริง)";
+  if (head.startsWith("\x00\x00\x01\xba")) return "ไฟล์ MPEG-PS ที่ตั้งชื่อเป็น .mp4";
+  if (head.startsWith("RIFF")) return "ไฟล์ AVI";
+  if (head[0] === "G" && head[188] === "G") return "ไฟล์ MPEG-TS";
+  if (head.slice(4, 8) !== "ftyp") return "ไม่ใช่ MP4 มาตรฐาน (ขึ้นต้นด้วย " + [...head.slice(0, 8)].map(c => c.charCodeAt(0).toString(16).padStart(2, "0")).join(" ") + ")";
+  if (all.includes("hev1")) return "MP4 แบบ H.265 (hev1) ซึ่ง Safari ไม่รองรับ";
+  if (all.includes("hvc1")) return "MP4 แบบ H.265 (hvc1)";
+  if (all.includes("mp4v")) return "MP4 แบบ MPEG-4 รุ่นเก่า";
+  if (all.includes("avc1")) return "MP4 แบบ H.264 (อาจเป็นโปรไฟล์ที่เครื่องไม่รองรับ หรือไฟล์ไม่สมบูรณ์)";
+  return "MP4 ที่ไม่พบข้อมูลตัวเข้ารหัส ไฟล์อาจไม่สมบูรณ์";
+}
+video.onerror = async () => {
+  if (!video.getAttribute("src")) return;
+  const run = session, code = video.error?.code;
+  const found = picked ? await diagnose(picked).catch(() => "อ่านไฟล์ไม่ได้ ลองบันทึกลงแอป Files ก่อน") : "ลิงก์นี้เล่นไม่ได้";
+  if (run === session) say(`เปิดไม่ได้: ${found} (รหัส ${code})`);
+};
 
 function crop(x, y, w, h) {
   const c = document.createElement("canvas");
