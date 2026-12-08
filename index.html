@@ -21,9 +21,10 @@ canvas#overlay{position:absolute;inset:0;width:100%;height:100%;pointer-events:n
 <body>
 <main>
 <h1>AI Video Analyzer</h1>
-<div class="row"><button id="cam">เปิดกล้อง</button><label>เปิดไฟล์ <input id="file" type="file" accept="video/*,audio/*"></label>
+<div class="row"><button id="cam">เปิดกล้อง</button><label>เปิดไฟล์ <input id="file" type="file"></label>
  <input id="url" placeholder="ลิงก์ HLS https://….m3u8"><button id="load">เปิดลิงก์</button></div>
 <div id="status" role="status">เลือกกล้อง ไฟล์ หรือลิงก์</div>
+<div class="row">แปลงจากนาทีที่ <input id="from" type="number" min="0" value="0" style="width:5em"> ยาว <select id="len"><option value="2" selected>2 นาที</option><option value="5">5 นาที</option><option value="15">15 นาที</option><option value="0">ทั้งไฟล์</option></select><button id="convert">แปลงไฟล์</button></div>
 <div id="stage"><video id="video" controls playsinline muted></video><canvas id="overlay"></canvas></div>
 <div id="timeline"></div>
 <div class="row"><button data-skip="-10">-10 วิ</button><button data-skip="-5">-5 วิ</button><button data-skip="-0.0333">&lt;</button><button data-skip="0.0333">&gt;</button><button data-skip="5">+5 วิ</button><button data-skip="10">+10 วิ</button><select id="speed" aria-label="ความเร็ว"></select></div>
@@ -39,7 +40,7 @@ canvas#overlay{position:absolute;inset:0;width:100%;height:100%;pointer-events:n
 const $ = id => document.getElementById(id);
 const video = $("video"), overlay = $("overlay"), ctx = overlay.getContext("2d");
 const KINDS = ["person", "car", "motorcycle", "bus", "truck"];
-let picked = null, models, hls, recorder, source = "", session = 0, on = false, target = null, events = [], tracks = [], nextId = 1;
+let worker = null, tries = 0, picked = null, models, hls, recorder, source = "", session = 0, on = false, target = null, events = [], tracks = [], nextId = 1;
 const say = text => $("status").textContent = text;
 const matches = e => target && e.desc && faceapi.euclideanDistance(target, e.desc) < 0.5;
 
@@ -55,7 +56,7 @@ function reset(name) {
   if (recorder?.state === "recording") recorder.stop();
   hls?.destroy(); hls = null;
   video.srcObject?.getTracks().forEach(t => t.stop());
-  video.srcObject = null; video.removeAttribute("src"); video.removeAttribute("crossorigin"); picked = null; video.load();
+  video.srcObject = null; video.removeAttribute("src"); video.removeAttribute("crossorigin"); picked = null; tries = 0; worker?.terminate(); video.load();
   source = name; session++; tracks = [];
   ctx.clearRect(0, 0, overlay.width, overlay.height);
   render(); say(name);
@@ -95,8 +96,56 @@ async function diagnose(f) {
   if (all.includes("avc1")) return "MP4 แบบ H.264 (อาจเป็นโปรไฟล์ที่เครื่องไม่รองรับ หรือไฟล์ไม่สมบูรณ์)";
   return "MP4 ที่ไม่พบข้อมูลตัวเข้ารหัส ไฟล์อาจไม่สมบูรณ์";
 }
+const CORE = "https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.6/dist/umd/ffmpeg-core";
+const WORKER = `
+onmessage = async ({ data: { file, core, start, length, encode } }) => {
+  try {
+    importScripts(core + ".js");
+    const ff = await createFFmpegCore({ mainScriptUrlOrBlob: core + ".js#" + btoa(JSON.stringify({ wasmURL: core + ".wasm" })) });
+    let codec = "";
+    ff.setLogger(({ message }) => {
+      codec ||= (message.match(/Video: (\\w+)/) || [])[1] || "";
+      const t = message.match(/time=([\\d:]+)/);
+      if (t) postMessage({ text: "กำลังแปลง ถึงเวลา " + t[1] });
+    });
+    ff.FS.mkdir("/in");
+    ff.FS.mount(ff.FS.filesystems.WORKERFS, { files: [file] }, "/in");
+    const input = "/in/" + file.name;
+    const run = (...args) => { ff.setTimeout(-1); ff.exec(...args); const code = ff.ret; ff.reset(); return code; };
+    run("-i", input);
+    const video = !encode && (codec === "h264" || codec === "hevc")
+      ? ["-c:v", "copy", ...(codec === "hevc" ? ["-tag:v", "hvc1"] : [])]
+      : ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "28", "-pix_fmt", "yuv420p", "-vf", "scale='trunc(min(1280,iw)/2)*2':-2"];
+    const code = run("-fflags", "+genpts", "-ss", String(start), ...(length ? ["-t", String(length)] : []), "-i", input,
+      "-map", "0:v:0?", "-map", "0:a:0?", ...video, "-c:a", "aac", "/out.mp4");
+    if (code !== 0) throw new Error("FFmpeg อ่านหรือแปลงไฟล์นี้ไม่ได้");
+    const out = ff.FS.readFile("/out.mp4");
+    if (out.length < 2000) throw new Error("ไม่มีภาพในช่วงที่เลือก");
+    postMessage({ out }, [out.buffer]);
+  } catch (e) { postMessage({ error: String(e.message || e) }); }
+};`;
+function convert(encode) {
+  if (!picked) return say("เลือกไฟล์ก่อน");
+  worker?.terminate();
+  tries = encode ? 2 : 1;
+  say("กำลังโหลดตัวแปลง (ครั้งแรกราว 30 MB) อย่าปิดหรือสลับหน้านี้");
+  worker = new Worker(URL.createObjectURL(new Blob([WORKER], { type: "text/javascript" })));
+  const done = data => {
+    worker.terminate();
+    if (data.out) {
+      video.src = URL.createObjectURL(new Blob([data.out], { type: "video/mp4" }));
+      say("แปลงเสร็จแล้ว กดเล่นได้");
+    } else if (!encode) convert(true);
+    else say(`แปลงไม่สำเร็จ: ${data.error} (ลองเลือกช่วงสั้นลง)`);
+  };
+  worker.onmessage = ({ data }) => data.text ? say(data.text) : done(data);
+  worker.onerror = e => done({ error: e.message || "ตัวแปลงหยุดทำงาน" });
+  worker.postMessage({ file: picked, core: CORE, start: (+$("from").value || 0) * 60, length: +$("len").value * 60, encode });
+}
+$("convert").onclick = () => convert(false);
 video.onerror = async () => {
   if (!video.getAttribute("src")) return;
+  if (picked && tries < 2) return convert(tries === 1);
   const run = session, code = video.error?.code;
   const found = picked ? await diagnose(picked).catch(() => "อ่านไฟล์ไม่ได้ ลองบันทึกลงแอป Files ก่อน") : "ลิงก์นี้เล่นไม่ได้";
   if (run === session) say(`เปิดไม่ได้: ${found} (รหัส ${code})`);
