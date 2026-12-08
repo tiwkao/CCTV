@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI Video Analyzer</title>
+<style>
+body{margin:0;padding:12px;background:#0e1a24;color:#dce7ee;font-family:"Leelawadee UI",Thonburi,sans-serif}
+main{max-width:960px;margin:auto;display:grid;gap:10px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+button,input,select{background:#1b3040;color:inherit;border:1px solid #3b586b;border-radius:6px;padding:8px 10px;max-width:100%}
+button[aria-pressed=true]{background:#2f6786}
+#stage{position:relative;background:#000}
+video{display:block;width:100%}
+canvas#overlay{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#timeline{position:relative;height:20px;background:#1b3040}
+#timeline i{position:absolute;top:0;width:3px;height:100%;cursor:pointer}
+#log{display:flex;flex-wrap:wrap;gap:6px;max-height:260px;overflow:auto}
+#log img{height:60px;display:block;margin:auto}
+</style>
+</head>
+<body>
+<main>
+<h1>AI Video Analyzer</h1>
+<div class="row"><button id="cam">เปิดกล้อง</button><label>เปิดไฟล์ <input id="file" type="file" accept="video/*,audio/*"></label>
+ <input id="url" placeholder="ลิงก์ HLS https://….m3u8"><button id="load">เปิดลิงก์</button></div>
+<div id="status" role="status">เลือกกล้อง ไฟล์ หรือลิงก์</div>
+<div id="stage"><video id="video" controls playsinline muted crossorigin="anonymous"></video><canvas id="overlay"></canvas></div>
+<div id="timeline"></div>
+<div class="row"><button data-skip="-10">-10 วิ</button><button data-skip="-5">-5 วิ</button><button data-skip="-0.0333">&lt;</button><button data-skip="0.0333">&gt;</button><button data-skip="5">+5 วิ</button><button data-skip="10">+10 วิ</button><select id="speed" aria-label="ความเร็ว"></select></div>
+<div class="row"><button id="ai" aria-pressed="false">วิเคราะห์ AI</button><button id="light" aria-pressed="false">เพิ่มความสว่าง</button><button id="snap">ถ่ายภาพ</button><label><input id="boxes" type="checkbox" checked> ติดกรอบและเวลา</label><button id="rec" aria-pressed="false">บันทึก</button></div>
+<div class="row"><label>รูปใบหน้าเป้าหมาย <input id="face" type="file" accept="image/*"></label><button id="csv">ส่งออก CSV</button></div>
+<div id="log"></div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.20.0/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.14/dist/face-api.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.15/dist/hls.min.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const video = $("video"), overlay = $("overlay"), ctx = overlay.getContext("2d");
+const KINDS = ["person", "car", "motorcycle", "bus", "truck"];
+let models, hls, recorder, source = "", session = 0, on = false, target = null, events = [], tracks = [], nextId = 1;
+const say = text => $("status").textContent = text;
+const matches = e => target && e.desc && faceapi.euclideanDistance(target, e.desc) < 0.5;
+
+function loadModels() {
+  const path = "https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.14/model/";
+  models ||= Promise.all([cocoSsd.load(), faceapi.nets.ssdMobilenetv1.loadFromUri(path),
+    faceapi.nets.faceLandmark68Net.loadFromUri(path), faceapi.nets.faceRecognitionNet.loadFromUri(path)])
+    .then(m => m[0]).catch(e => { models = null; say("โหลดโมเดลไม่สำเร็จ ตรวจอินเทอร์เน็ตแล้วลองใหม่"); throw e; });
+  return models;
+}
+
+function reset(name) {
+  if (recorder?.state === "recording") recorder.stop();
+  hls?.destroy(); hls = null;
+  video.srcObject?.getTracks().forEach(t => t.stop());
+  video.srcObject = null; video.removeAttribute("src"); video.load();
+  source = name; session++; tracks = [];
+  ctx.clearRect(0, 0, overlay.width, overlay.height);
+  render(); say(name);
+}
+$("cam").onclick = async () => {
+  reset("กล้อง");
+  try { video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } }); await video.play(); }
+  catch { say("เปิดกล้องไม่ได้ ตรวจสิทธิ์กล้องและเปิดผ่าน https"); }
+};
+$("file").onchange = e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  reset(f.name);
+  video.src = URL.createObjectURL(f);
+};
+$("load").onclick = () => {
+  const url = $("url").value.trim();
+  if (!url) return;
+  reset(url);
+  if (window.Hls && Hls.isSupported()) { hls = new Hls(); hls.loadSource(url); hls.attachMedia(video); hls.on(Hls.Events.ERROR, (_, d) => d.fatal && say("เปิดลิงก์ไม่ได้ (ต้องเป็น https และอนุญาต CORS)")); }
+  else video.src = url;
+};
+video.onerror = () => video.getAttribute("src") && say("เบราว์เซอร์เล่นไฟล์นี้ไม่ได้ ให้แปลงเป็น MP4 (H.264) ก่อน");
+
+function crop(x, y, w, h) {
+  const c = document.createElement("canvas");
+  c.width = 80; c.height = Math.max(1, Math.round(80 * h / w));
+  c.getContext("2d").drawImage(video, x, y, w, h, 0, 0, c.width, c.height);
+  return c.toDataURL("image/jpeg", 0.7);
+}
+function log(type, box, t, extra = {}) {
+  events.push({ time: new Date().toLocaleString("th-TH"), source, session, t, type, thumb: crop(...box), ...extra });
+  render();
+}
+function overlap([ax, ay, aw, ah], [bx, by, bw, bh]) {
+  const i = Math.max(0, Math.min(ax + aw, bx + bw) - Math.max(ax, bx)) * Math.max(0, Math.min(ay + ah, by + bh) - Math.max(ay, by));
+  return i / (aw * ah + bw * bh - i);
+}
+function draw(box, label, color) {
+  ctx.strokeStyle = ctx.fillStyle = color;
+  ctx.strokeRect(...box);
+  ctx.fillText(label, box[0] + 3, Math.max(18, box[1] - 5));
+}
+
+async function analyze() {
+  const coco = await loadModels();
+  while (on) {
+    await new Promise(r => setTimeout(r, 250));
+    if (video.paused || video.readyState < 2 || !video.videoWidth) continue;
+    const run = session, t = video.currentTime;
+    const objects = (await coco.detect(video)).filter(o => KINDS.includes(o.class));
+    const faces = await faceapi.detectAllFaces(video).withFaceLandmarks().withFaceDescriptors();
+    if (run !== session || !on) continue;
+    overlay.width = video.videoWidth; overlay.height = video.videoHeight;
+    ctx.lineWidth = 3; ctx.font = "18px sans-serif";
+    tracks = tracks.filter(k => Math.abs(t - k.seen) < 2);
+    for (const o of objects) {
+      let k = tracks.find(k => k.type === o.class && k.seen !== t && overlap(k.box, o.bbox) > 0.3);
+      if (!k) tracks.push(k = { id: nextId++, type: o.class, logged: -99 });
+      k.box = o.bbox; k.seen = t;
+      draw(o.bbox, `${o.class} #${k.id}`, o.class === "person" ? "#4ade80" : "#38bdf8");
+      if (Math.abs(t - k.logged) >= 3) { k.logged = t; log(o.class, o.bbox, t); }
+    }
+    for (const f of faces) {
+      const { x, y, width, height } = f.detection.box, box = [x, y, width, height];
+      const e = { desc: f.descriptor };
+      draw(box, matches(e) ? "พบเป้าหมาย" : "face", matches(e) ? "#f87171" : "#facc15");
+      const seen = events.some(p => p.session === run && p.desc && Math.abs(p.t - t) < 10 && faceapi.euclideanDistance(p.desc, f.descriptor) < 0.45);
+      if (!seen) log("face", box, t, e);
+    }
+  }
+}
+$("ai").onclick = () => {
+  on = !on;
+  $("ai").setAttribute("aria-pressed", on);
+  if (on) { say("กำลังโหลดโมเดลและวิเคราะห์ (เล่นวิดีโอเพื่อเริ่ม)"); analyze().catch(e => { on = false; $("ai").setAttribute("aria-pressed", false); say("AI ผิดพลาด: " + e.message); }); }
+  else ctx.clearRect(0, 0, overlay.width, overlay.height);
+};
+
+function render() {
+  $("log").replaceChildren(...events.slice(-100).reverse().map(e => {
+    const b = document.createElement("button"), img = new Image();
+    img.src = e.thumb;
+    b.append(img, `${matches(e) ? "ตรงเป้าหมาย " : ""}${e.type} ${e.t.toFixed(1)} วิ`);
+    b.title = `${e.source} ${e.time}`;
+    b.onclick = () => e.session === session && (video.currentTime = e.t);
+    return b;
+  }));
+  $("timeline").replaceChildren(...(Number.isFinite(video.duration) ? events.filter(e => e.session === session) : []).map(e => {
+    const m = document.createElement("i");
+    m.style.left = e.t / video.duration * 100 + "%";
+    m.style.background = matches(e) ? "#f87171" : e.type === "person" ? "#4ade80" : e.type === "face" ? "#facc15" : "#38bdf8";
+    m.onclick = () => video.currentTime = e.t;
+    return m;
+  }));
+}
+$("face").onchange = async e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  say("กำลังอ่านใบหน้า");
+  await loadModels();
+  const found = await faceapi.detectSingleFace(await faceapi.bufferToImage(f)).withFaceLandmarks().withFaceDescriptor();
+  target = found?.descriptor || null;
+  render();
+  say(target ? `พบรายการที่ตรง ${events.filter(matches).length} รายการ` : "ไม่พบใบหน้าในรูป");
+};
+
+for (const v of [0.25, 0.5, 1, 1.5, 2, 4, 8, 16]) $("speed").add(new Option(v + "x", v, v === 1, v === 1));
+$("speed").onchange = () => video.playbackRate = +$("speed").value;
+video.onloadedmetadata = () => video.playbackRate = +$("speed").value;
+document.querySelectorAll("[data-skip]").forEach(b => b.onclick = () => { if (Math.abs(b.dataset.skip) < 1) video.pause(); video.currentTime += +b.dataset.skip; });
+$("light").onclick = () => {
+  const lit = video.style.filter === "";
+  video.style.filter = lit ? "brightness(1.5) contrast(1.15)" : "";
+  $("light").setAttribute("aria-pressed", lit);
+};
+function download(url, name) { const a = document.createElement("a"); a.href = url; a.download = name; a.click(); }
+$("snap").onclick = () => {
+  if (!video.videoWidth) return say("ยังไม่มีภาพ");
+  const c = document.createElement("canvas"), g = c.getContext("2d");
+  c.width = video.videoWidth; c.height = video.videoHeight;
+  g.drawImage(video, 0, 0);
+  if ($("boxes").checked) {
+    if (on) g.drawImage(overlay, 0, 0, c.width, c.height);
+    g.fillStyle = "#fff"; g.font = "24px sans-serif"; g.fillText(new Date().toLocaleString("th-TH"), 10, c.height - 12);
+  }
+  download(c.toDataURL("image/png"), "snapshot.png");
+};
+$("rec").onclick = () => {
+  if (recorder?.state === "recording") return recorder.stop();
+  const stream = video.srcObject || video.captureStream?.();
+  if (!stream || video.readyState < 2) return say("บันทึกแหล่งภาพนี้ไม่ได้");
+  const parts = [];
+  recorder = new MediaRecorder(stream);
+  recorder.ondataavailable = e => parts.push(e.data);
+  recorder.onstop = () => {
+    $("rec").setAttribute("aria-pressed", false); $("rec").textContent = "บันทึก";
+    download(URL.createObjectURL(new Blob(parts, { type: recorder.mimeType })), recorder.mimeType.includes("mp4") ? "clip.mp4" : "clip.webm");
+  };
+  recorder.start();
+  $("rec").setAttribute("aria-pressed", true); $("rec").textContent = "หยุดและดาวน์โหลด";
+};
+$("csv").onclick = () => {
+  const cell = v => `"${String(v).replace(/^[=+\-@]/, "'$&").replaceAll('"', '""')}"`;
+  const rows = [["วัน-เวลา", "แหล่งภาพ", "วินาที", "ประเภท", "ตรงเป้าหมาย"], ...events.map(e => [e.time, e.source, e.t.toFixed(1), e.type, matches(e) ? "ใช่" : ""])];
+  download(URL.createObjectURL(new Blob(["\ufeff" + rows.map(r => r.map(cell).join(",")).join("\n")], { type: "text/csv" })), "report.csv");
+};
+</script>
+</body>
+</html>
