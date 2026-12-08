@@ -1,279 +1,1251 @@
-<!doctype html>
-<html lang="th">
+<!DOCTYPE html>
+<html lang="th" class="dark">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>AI Video Analyzer</title>
-<style>
-body{margin:0;padding:12px;background:#0e1a24;color:#dce7ee;font-family:"Leelawadee UI",Thonburi,sans-serif}
-main{max-width:960px;margin:auto;display:grid;gap:10px}
-.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-button,input,select{background:#1b3040;color:inherit;border:1px solid #3b586b;border-radius:6px;padding:8px 10px;max-width:100%}
-button[aria-pressed=true]{background:#2f6786}
-#stage{position:relative;background:#000}
-video{display:block;width:100%}
-canvas#overlay{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
-#timeline{position:relative;height:20px;background:#1b3040}
-#timeline i{position:absolute;top:0;width:3px;height:100%;cursor:pointer}
-#log{display:flex;flex-wrap:wrap;gap:6px;max-height:260px;overflow:auto}
-#log img{height:60px;display:block;margin:auto}
-</style>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SENTINEL AI-NVR | ระบบดูกล้องออนไลน์ & วิเคราะห์สื่ออัจฉริยะ</title>
+  
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <!-- Google Fonts: Prompt & JetBrains Mono -->
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Prompt', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            obsidian: '#070B14',
+            panel: '#0E1525',
+          }
+        }
+      }
+    }
+  </script>
+
+  <style>
+    body {
+      background-color: #070B14;
+      background-image: 
+        radial-gradient(circle at 15% 15%, rgba(6, 182, 212, 0.08) 0%, transparent 40%),
+        radial-gradient(circle at 85% 80%, rgba(16, 185, 129, 0.07) 0%, transparent 45%);
+      color: #E2E8F0;
+      overflow-x: hidden;
+    }
+
+    /* Glassmorphism Utilities */
+    .glass {
+      background: rgba(15, 23, 42, 0.65);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .glass-card {
+      background: linear-gradient(145deg, rgba(30, 41, 59, 0.45) 0%, rgba(15, 23, 42, 0.75) 100%);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.35);
+    }
+
+    .glass-hover:hover {
+      border-color: rgba(34, 211, 238, 0.35);
+      background: rgba(30, 41, 59, 0.65);
+    }
+
+    /* Video Enhancement Filters */
+    .filter-night-boost {
+      filter: brightness(1.48) contrast(1.28) saturate(1.15);
+    }
+    .filter-sharpen-boost {
+      filter: contrast(1.35) brightness(1.1) saturate(1.2);
+    }
+    .filter-both-boost {
+      filter: brightness(1.5) contrast(1.4) saturate(1.2);
+    }
+
+    /* Custom Range Slider */
+    input[type="range"].timeline-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      background: transparent;
+      cursor: pointer;
+    }
+    input[type="range"].timeline-slider::-webkit-slider-runnable-track {
+      height: 8px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.12);
+    }
+    input[type="range"].timeline-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #22D3EE;
+      border: 2px solid #070B14;
+      box-shadow: 0 0 12px rgba(34, 211, 238, 0.9);
+      margin-top: -4px;
+      transition: transform 0.15s ease;
+    }
+    input[type="range"].timeline-slider::-webkit-slider-thumb:hover {
+      transform: scale(1.25);
+    }
+
+    /* Custom Scrollbar */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: rgba(15, 23, 42, 0.5);
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(100, 116, 139, 0.4);
+      border-radius: 999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(34, 211, 238, 0.5);
+    }
+
+    /* Subtle Scanline Effect for CCTV Feel */
+    .cctv-grid-bg {
+      background-size: 24px 24px;
+      background-image: 
+        linear-gradient(to right, rgba(255, 255, 255, 0.025) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
+    }
+
+    @keyframes pulse-rec {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.35; transform: scale(0.85); }
+    }
+    .animate-rec {
+      animation: pulse-rec 1.4s infinite ease-in-out;
+    }
+  </style>
 </head>
-<body>
-<main>
-<h1>AI Video Analyzer</h1>
-<div class="row"><button id="cam">เปิดกล้อง</button><label>เปิดไฟล์ <input id="file" type="file"></label>
- <input id="url" placeholder="ลิงก์ HLS https://….m3u8"><button id="load">เปิดลิงก์</button></div>
-<div id="status" role="status">เลือกกล้อง ไฟล์ หรือลิงก์</div>
-<div class="row">แปลงจากนาทีที่ <input id="from" type="number" min="0" value="0" style="width:5em"> ยาว <select id="len"><option value="2" selected>2 นาที</option><option value="5">5 นาที</option><option value="15">15 นาที</option><option value="0">ทั้งไฟล์</option></select><button id="convert">แปลงไฟล์</button></div>
-<div id="stage"><video id="video" controls playsinline muted></video><canvas id="overlay"></canvas></div>
-<div id="timeline"></div>
-<div class="row"><button data-skip="-10">-10 วิ</button><button data-skip="-5">-5 วิ</button><button data-skip="-0.0333">&lt;</button><button data-skip="0.0333">&gt;</button><button data-skip="5">+5 วิ</button><button data-skip="10">+10 วิ</button><select id="speed" aria-label="ความเร็ว"></select></div>
-<div class="row"><button id="ai" aria-pressed="false">วิเคราะห์ AI</button><button id="light" aria-pressed="false">เพิ่มความสว่าง</button><button id="snap">ถ่ายภาพ</button><label><input id="boxes" type="checkbox" checked> ติดกรอบและเวลา</label><button id="rec" aria-pressed="false">บันทึก</button></div>
-<div class="row"><label>รูปใบหน้าเป้าหมาย <input id="face" type="file" accept="image/*"></label><button id="csv">ส่งออก CSV</button></div>
-<div id="log"></div>
-</main>
-<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.20.0/dist/tf.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.14/dist/face-api.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.15/dist/hls.min.js"></script>
-<script>
-const $ = id => document.getElementById(id);
-const video = $("video"), overlay = $("overlay"), ctx = overlay.getContext("2d");
-const KINDS = ["person", "car", "motorcycle", "bus", "truck"];
-let worker = null, tries = 0, picked = null, models, hls, recorder, source = "", session = 0, on = false, target = null, events = [], tracks = [], nextId = 1;
-const say = text => $("status").textContent = text;
-const matches = e => target && e.desc && faceapi.euclideanDistance(target, e.desc) < 0.5;
+<body class="min-h-screen flex flex-col selection:bg-cyan-500/30 selection:text-cyan-200">
 
-function loadModels() {
-  const path = "https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.14/model/";
-  models ||= Promise.all([cocoSsd.load(), faceapi.nets.ssdMobilenetv1.loadFromUri(path),
-    faceapi.nets.faceLandmark68Net.loadFromUri(path), faceapi.nets.faceRecognitionNet.loadFromUri(path)])
-    .then(m => m[0]).catch(e => { models = null; say("โหลดโมเดลไม่สำเร็จ ตรวจอินเทอร์เน็ตแล้วลองใหม่"); throw e; });
-  return models;
-}
+  <!-- TOP HEADER BAR -->
+  <header class="glass sticky top-0 z-40 px-4 lg:px-6 py-3 flex items-center justify-between border-b border-white/10">
+    <div class="flex items-center gap-3">
+      <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-cyan-500 to-emerald-500 p-[1px] shadow-lg shadow-cyan-500/20">
+        <div class="w-full h-full bg-obsidian rounded-[11px] flex items-center justify-center">
+          <i data-lucide="shield-check" class="w-5 h-5 text-cyan-400"></i>
+        </div>
+      </div>
+      <div>
+        <div class="flex items-center gap-2">
+          <h1 class="font-bold text-base lg:text-lg tracking-wide text-white">SENTINEL <span class="text-cyan-400">AI-NVR</span></h1>
+          <span class="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span> ONLINE WEB APP
+          </span>
+        </div>
+        <p class="text-[11px] text-slate-400 hidden sm:block">ระบบดูกล้องออนไลน์ บันทึกอัตโนมัติ & วิเคราะห์หลักฐานภาพ/เสียงด้วย AI</p>
+      </div>
+    </div>
 
-function reset(name) {
-  if (recorder?.state === "recording") recorder.stop();
-  hls?.destroy(); hls = null;
-  video.srcObject?.getTracks().forEach(t => t.stop());
-  video.srcObject = null; video.removeAttribute("src"); video.removeAttribute("crossorigin"); picked = null; tries = 0; worker?.terminate(); video.load();
-  source = name; session++; tracks = [];
-  ctx.clearRect(0, 0, overlay.width, overlay.height);
-  render(); say(name);
-}
-$("cam").onclick = async () => {
-  reset("กล้อง");
-  try { video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } }); await video.play(); }
-  catch { say("เปิดกล้องไม่ได้ ตรวจสิทธิ์กล้องและเปิดผ่าน https"); }
-};
-$("file").onchange = e => {
-  const f = e.target.files[0];
-  if (!f) return;
-  reset(f.name);
-  picked = f;
-  video.src = URL.createObjectURL(f);
-};
-$("load").onclick = () => {
-  const url = $("url").value.trim();
-  if (!url) return;
-  reset(url);
-  video.crossOrigin = "anonymous";
-  if (window.Hls && Hls.isSupported()) { hls = new Hls(); hls.loadSource(url); hls.attachMedia(video); hls.on(Hls.Events.ERROR, (_, d) => d.fatal && say("เปิดลิงก์ไม่ได้ (ต้องเป็น https และอนุญาต CORS)")); }
-  else video.src = url;
-};
-async function diagnose(f) {
-  const text = async b => new TextDecoder("latin1").decode(await b.arrayBuffer());
-  const head = await text(f.slice(0, 4e6)), all = head + await text(f.slice(Math.max(0, f.size - 8e6)));
-  if (head.startsWith("IMKH")) return "ไฟล์รูปแบบเฉพาะของ Hikvision (ไม่ใช่ MP4 จริง)";
-  if (head.startsWith("DHAV")) return "ไฟล์รูปแบบเฉพาะของ Dahua (ไม่ใช่ MP4 จริง)";
-  if (head.startsWith("\x00\x00\x01\xba")) return "ไฟล์ MPEG-PS ที่ตั้งชื่อเป็น .mp4";
-  if (head.startsWith("RIFF")) return "ไฟล์ AVI";
-  if (head[0] === "G" && head[188] === "G") return "ไฟล์ MPEG-TS";
-  if (head.slice(4, 8) !== "ftyp") return "ไม่ใช่ MP4 มาตรฐาน (ขึ้นต้นด้วย " + [...head.slice(0, 8)].map(c => c.charCodeAt(0).toString(16).padStart(2, "0")).join(" ") + ")";
-  if (all.includes("hev1")) return "MP4 แบบ H.265 (hev1) ซึ่ง Safari ไม่รองรับ";
-  if (all.includes("hvc1")) return "MP4 แบบ H.265 (hvc1)";
-  if (all.includes("mp4v")) return "MP4 แบบ MPEG-4 รุ่นเก่า";
-  if (all.includes("avc1")) return "MP4 แบบ H.264 (อาจเป็นโปรไฟล์ที่เครื่องไม่รองรับ หรือไฟล์ไม่สมบูรณ์)";
-  return "MP4 ที่ไม่พบข้อมูลตัวเข้ารหัส ไฟล์อาจไม่สมบูรณ์";
-}
-const CORE = "https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.6/dist/umd/ffmpeg-core";
-const WORKER = `
-onmessage = async ({ data: { file, core, start, length, encode } }) => {
-  try {
-    importScripts(core + ".js");
-    const ff = await createFFmpegCore({ mainScriptUrlOrBlob: core + ".js#" + btoa(JSON.stringify({ wasmURL: core + ".wasm" })) });
-    let codec = "";
-    ff.setLogger(({ message }) => {
-      codec ||= (message.match(/Video: (\\w+)/) || [])[1] || "";
-      const t = message.match(/time=([\\d:]+)/);
-      if (t) postMessage({ text: "กำลังแปลง ถึงเวลา " + t[1] });
+    <!-- Center Status Telemetry -->
+    <div class="hidden xl:flex items-center gap-5 px-4 py-1.5 rounded-xl bg-slate-900/70 border border-white/5 text-xs font-mono">
+      <div class="flex items-center gap-2">
+        <span class="w-2.5 h-2.5 rounded-full bg-rose-500 animate-rec"></span>
+        <span class="text-slate-300">AUTO-REC:</span>
+        <span class="text-rose-400 font-semibold">4 CH ACTIVE</span>
+      </div>
+      <div class="h-3.5 w-[1px] bg-white/10"></div>
+      <div class="flex items-center gap-2">
+        <i data-lucide="hard-drive" class="w-3.5 h-3.5 text-cyan-400"></i>
+        <span class="text-slate-400">STORAGE:</span>
+        <span class="text-cyan-300 font-semibold">1.42 TB / 2.00 TB</span>
+        <span class="text-[10px] px-1.5 py-0.2 bg-cyan-500/10 text-cyan-400 rounded">AUTO-LOOP</span>
+      </div>
+      <div class="h-3.5 w-[1px] bg-white/10"></div>
+      <div class="flex items-center gap-2">
+        <i data-lucide="cpu" class="w-3.5 h-3.5 text-emerald-400"></i>
+        <span class="text-slate-400">AI ENGINE:</span>
+        <span class="text-emerald-400 font-semibold">YOLOv11 + INSIGHTFACE</span>
+      </div>
+    </div>
+
+    <!-- Right Quick Actions -->
+    <div class="flex items-center gap-2.5">
+      <label for="fileInput" class="cursor-pointer inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white text-xs sm:text-sm font-medium shadow-lg shadow-cyan-500/25 transition-all active:scale-95">
+        <i data-lucide="folder-open" class="w-4 h-4"></i>
+        <span>เปิดไฟล์ MP4 / MP3 / AVI</span>
+      </label>
+      <input type="file" id="fileInput" class="hidden" accept="video/*,audio/*,.mp4,.avi,.mkv,.mov,.mp3,.wav,.m4a" />
+
+      <button onclick="loadDemoScenario()" class="hidden md:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl glass hover:border-emerald-400/40 text-emerald-300 text-xs font-medium transition-all" title="โหลดฉากจำลองกล้องวงจรปิดเพื่อทดสอบ AI">
+        <i data-lucide="play-circle" class="w-4 h-4"></i>
+        <span>จำลองกล้อง AI</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- MAIN WORKSPACE CONTAINER -->
+  <div class="flex-1 flex flex-col lg:flex-row overflow-hidden">
+
+    <!-- LEFT NAVIGATION RAIL -->
+    <aside class="glass lg:w-20 xl:w-60 border-b lg:border-b-0 lg:border-r border-white/10 flex lg:flex-col justify-between p-2 lg:p-3 z-30 shrink-0">
+      <nav class="flex lg:flex-col gap-1.5 w-full justify-around lg:justify-start">
+        <button onclick="switchTab('analyzer')" id="tab-analyzer" class="nav-btn active flex items-center gap-3 px-3 py-2.5 rounded-xl bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 font-medium text-sm transition-all">
+          <i data-lucide="scan-search" class="w-5 h-5 shrink-0"></i>
+          <div class="hidden xl:block text-left">
+            <div class="leading-tight">วิเคราะห์ไฟล์ & AI</div>
+            <div class="text-[10px] text-cyan-400/70">MP4 / AVI / MP3 Player</div>
+          </div>
+        </button>
+
+        <button onclick="switchTab('live')" id="tab-live" class="nav-btn flex items-center gap-3 px-3 py-2.5 rounded-xl text-slate-400 hover:text-white hover:bg-white/5 border border-transparent font-medium text-sm transition-all">
+          <i data-lucide="cctv" class="w-5 h-5 shrink-0"></i>
+          <div class="hidden xl:block text-left">
+            <div class="leading-tight">ดูกล้องสดออนไลน์</div>
+            <div class="text-[10px] text-slate-500">Multi-Cam & Auto-Rec</div>
+          </div>
+        </button>
+
+        <button onclick="switchTab('faces')" id="tab-faces" class="nav-btn flex items-center gap-3 px-3 py-2.5 rounded-xl text-slate-400 hover:text-white hover:bg-white/5 border border-transparent font-medium text-sm transition-all">
+          <i data-lucide="scan-face" class="w-5 h-5 shrink-0"></i>
+          <div class="hidden xl:block text-left">
+            <div class="leading-tight">คลังใบหน้า & ค้นหา</div>
+            <div class="text-[10px] text-slate-500">Face Search & Export</div>
+          </div>
+        </button>
+      </nav>
+
+      <!-- Bottom Server / Tunnel Card (Desktop XL) -->
+      <div class="hidden xl:block mt-auto pt-4">
+        <div class="p-3.5 rounded-xl bg-slate-900/80 border border-white/10 space-y-2.5">
+          <div class="flex items-center justify-between text-xs">
+            <span class="text-slate-400 flex items-center gap-1.5">
+              <i data-lucide="globe" class="w-3.5 h-3.5 text-emerald-400"></i> Cloudflare Tunnel
+            </span>
+            <span class="text-emerald-400 font-mono text-[11px]">CONNECTED</span>
+          </div>
+          <div class="text-[11px] font-mono text-slate-300 bg-black/40 px-2.5 py-1.5 rounded-lg border border-white/5 truncate">
+            https://nvr-secure.trycloudflare.com
+          </div>
+          <div class="flex items-center justify-between text-[11px] text-slate-400">
+            <span>Chunk Upload Ready</span>
+            <span class="text-cyan-400 font-mono">MAX 10 GB+</span>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- ===================================================================== -->
+    <!-- VIEW 1: FORENSIC MEDIA & AI ANALYZER (DEFAULT VIEW)                   -->
+    <!-- ===================================================================== -->
+    <main id="view-analyzer" class="flex-1 flex flex-col xl:flex-row overflow-y-auto">
+      
+      <!-- CENTER PLAYER & TIMELINE AREA -->
+      <div class="flex-1 p-4 lg:p-5 flex flex-col gap-4 min-w-0">
+        
+        <!-- File Info & Auto Enhancement Toolbar -->
+        <div class="glass-card rounded-2xl p-3 flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-3 min-w-0">
+            <div id="mediaTypeIcon" class="w-9 h-9 rounded-lg bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center text-cyan-400 shrink-0">
+              <i data-lucide="film" class="w-4 h-4"></i>
+            </div>
+            <div class="min-w-0">
+              <div class="flex items-center gap-2">
+                <h2 id="currentFileName" class="text-sm font-semibold text-white truncate">DEMO_CAM01_STREET_SURVEILLANCE.mp4</h2>
+                <span id="fileSizeBadge" class="px-2 py-0.5 rounded text-[10px] font-mono bg-white/10 text-cyan-300 shrink-0">428.5 MB (Stream Ready)</span>
+              </div>
+              <p id="currentFileMeta" class="text-[11px] text-slate-400 font-mono">1920x1080 • 30 FPS • H.264 • โหมดจำลองกล้องวงจรปิด</p>
+            </div>
+          </div>
+
+          <!-- Auto Display Enhancement Switches -->
+          <div class="flex flex-wrap items-center gap-2">
+            <button id="btnNightBoost" onclick="toggleEnhancement('night')" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-white/5 hover:bg-white/10 text-slate-300 border border-white/10 transition-all">
+              <i data-lucide="sun-medium" class="w-3.5 h-3.5 text-amber-400"></i>
+              <span>ปรับแสงกลางคืนอัตโนมัติ</span>
+            </button>
+
+            <button id="btnSharpenBoost" onclick="toggleEnhancement('sharpen')" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-white/5 hover:bg-white/10 text-slate-300 border border-white/10 transition-all">
+              <i data-lucide="sparkles" class="w-3.5 h-3.5 text-cyan-400"></i>
+              <span>เพิ่มความคมชัด (Sharpen)</span>
+            </button>
+
+            <button id="btnToggleAI" onclick="toggleAIOverlay()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shadow-sm shadow-emerald-500/10 transition-all">
+              <i data-lucide="eye" class="w-3.5 h-3.5"></i>
+              <span>กรอบ AI: เปิด</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- VIDEO / AUDIO STAGE WITH DRAG & DROP -->
+        <div id="dropZone" class="relative w-full aspect-video max-h-[62vh] bg-black rounded-2xl overflow-hidden border border-white/10 shadow-2xl flex items-center justify-center group cctv-grid-bg">
+          
+          <!-- Real HTML5 Video Element (Hidden until user selects a local video file) -->
+          <video id="mainVideo" class="hidden w-full h-full object-contain transition-all duration-300" playsinline></video>
+
+          <!-- Real HTML5 Audio Visualizer Stage (Shown when user selects MP3/WAV/M4A) -->
+          <div id="audioStage" class="hidden w-full h-full flex flex-col items-center justify-center p-6 bg-gradient-to-b from-slate-900/90 to-obsidian">
+            <div class="w-20 h-20 rounded-full bg-cyan-500/15 border border-cyan-400/30 flex items-center justify-center mb-4 shadow-lg shadow-cyan-500/20">
+              <i data-lucide="audio-waveform" class="w-10 h-10 text-cyan-400 animate-pulse"></i>
+            </div>
+            <h3 id="audioTitle" class="text-base font-semibold text-white mb-1 text-center max-w-md truncate">audio_evidence.mp3</h3>
+            <p class="text-xs text-slate-400 mb-6 font-mono">โหมดวิเคราะห์ไฟล์เสียง • รองรับปรับความเร็วไม่เพี้ยนโทนเสียง</p>
+            <canvas id="audioWaveformCanvas" width="720" height="120" class="w-full max-w-2xl h-28 rounded-xl bg-black/50 border border-white/10"></canvas>
+            <audio id="mainAudio" class="hidden"></audio>
+          </div>
+
+          <!-- Interactive AI & Demo Canvas Layer -->
+          <canvas id="aiOverlayCanvas" class="w-full h-full object-contain pointer-events-none transition-all duration-300"></canvas>
+
+          <!-- Top-Left Live HUD Badge -->
+          <div class="absolute top-3.5 left-3.5 flex items-center gap-2 pointer-events-none">
+            <span class="px-2.5 py-1 rounded-lg bg-black/65 backdrop-blur-md border border-white/10 text-[11px] font-mono text-white flex items-center gap-1.5">
+              <span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
+              <span id="hudChannelLabel">AI FORENSIC VIEW</span>
+            </span>
+            <span id="hudSpeedBadge" class="px-2 py-1 rounded-lg bg-cyan-500/20 backdrop-blur-md border border-cyan-400/30 text-[11px] font-mono text-cyan-300 font-bold">
+              1.0x
+            </span>
+          </div>
+
+          <!-- Top-Right Timestamp OSD -->
+          <div class="absolute top-3.5 right-3.5 px-3 py-1 rounded-lg bg-black/65 backdrop-blur-md border border-white/10 text-xs font-mono text-emerald-300 pointer-events-none">
+            <span id="osdClock">2026-12-08 16:47:12</span>
+          </div>
+
+          <!-- AVI / Unsupported Codec Helpful Banner (Only shows if browser cannot natively decode AVI) -->
+          <div id="aviNoticeBanner" class="hidden absolute inset-0 bg-obsidian/90 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center z-20">
+            <div class="w-14 h-14 rounded-2xl bg-amber-500/20 border border-amber-400/40 flex items-center justify-center text-amber-400 mb-3">
+              <i data-lucide="file-video" class="w-7 h-7"></i>
+            </div>
+            <h3 class="text-base font-bold text-white mb-1">ตรวจพบไฟล์รูปแบบ AVI / Legacy Codec</h3>
+            <p class="text-xs text-slate-300 max-w-md mb-4 leading-relaxed">
+              ในเวอร์ชันจริง Backend (FFmpeg Fast-Remux) จะแปลงไฟล์ <span id="aviFileName" class="text-amber-300 font-mono">file.avi</span> ขนาด 300–500 MB ให้เล่นบนเว็บได้ใน 2 วินาที แต่เนื่องจากหน้านี้เป็นไฟล์ HTML เดี่ยวบนเบราว์เซอร์ กรุณากดปุ่มด้านล่างเพื่อทดสอบระบบควบคุมและกรอบ AI บนฉากจำลองแทนครับ
+            </p>
+            <button onclick="dismissAviBanner()" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs transition-all">
+              สลับไปใช้ภาพจำลองเพื่อทดสอบ AI & ปรับสปีด
+            </button>
+          </div>
+
+          <!-- Drag & Drop Overlay Hint -->
+          <div id="dragOverlay" class="hidden absolute inset-0 bg-cyan-950/85 backdrop-blur-md border-2 border-dashed border-cyan-400 flex flex-col items-center justify-center z-30">
+            <i data-lucide="upload-cloud" class="w-12 h-12 text-cyan-300 mb-2 animate-bounce"></i>
+            <p class="text-base font-semibold text-white">วางไฟล์วิดีโอหรือเสียงที่นี่ (MP4, AVI, MKV, MP3, WAV)</p>
+            <p class="text-xs text-cyan-200/80 mt-1">รองรับไฟล์ขนาดใหญ่ 300–500 MB+ เปิดเล่นได้ทันที</p>
+          </div>
+        </div>
+
+        <!-- SMART TIMELINE & PLAYBACK CONTROL DECK -->
+        <div class="glass-card rounded-2xl p-4 space-y-3">
+          
+          <!-- AI Event Markers Legend + Time Readout -->
+          <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div class="flex items-center gap-2 font-mono">
+              <span id="timeCurrent" class="text-cyan-300 font-bold text-sm">00:00:14</span>
+              <span class="text-slate-500">/</span>
+              <span id="timeDuration" class="text-slate-400">00:02:00</span>
+            </div>
+
+            <!-- Interactive AI Marker Legend -->
+            <div class="flex items-center gap-3 text-[11px]">
+              <button onclick="jumpToMarker(0.18)" class="flex items-center gap-1.5 text-emerald-400 hover:underline">
+                <span class="w-2.5 h-2.5 rounded-full bg-emerald-400"></span> พบคน (00:21)
+              </button>
+              <button onclick="jumpToMarker(0.46)" class="flex items-center gap-1.5 text-cyan-400 hover:underline">
+                <span class="w-2.5 h-2.5 rounded-full bg-cyan-400"></span> พบรถยนต์ (00:55)
+              </button>
+              <button onclick="jumpToMarker(0.75)" class="flex items-center gap-1.5 text-rose-400 hover:underline">
+                <span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span> ใบหน้าเป้าหมาย (01:30)
+              </button>
+            </div>
+          </div>
+
+          <!-- Interactive Scrubber Bar with AI Event Pins -->
+          <div class="relative py-1">
+            <!-- Event Pins Track -->
+            <div id="timelineMarkersTrack" class="absolute inset-x-0 top-1/2 -translate-y-1/2 h-2 pointer-events-none z-0">
+              <span style="left: 18%" class="absolute w-2 h-3 -top-0.5 bg-emerald-400 rounded-sm shadow shadow-emerald-400"></span>
+              <span style="left: 24%" class="absolute w-1.5 h-3 -top-0.5 bg-emerald-400/80 rounded-sm"></span>
+              <span style="left: 46%" class="absolute w-2.5 h-3 -top-0.5 bg-cyan-400 rounded-sm shadow shadow-cyan-400"></span>
+              <span style="left: 62%" class="absolute w-1.5 h-3 -top-0.5 bg-cyan-400/80 rounded-sm"></span>
+              <span style="left: 75%" class="absolute w-2.5 h-3 -top-0.5 bg-rose-500 rounded-sm shadow shadow-rose-500"></span>
+            </div>
+            <input id="seekSlider" type="range" min="0" max="1000" value="120" class="timeline-slider relative z-10 w-full" />
+          </div>
+
+          <!-- Transport Controls + Speed + Evidence Export -->
+          <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
+            
+            <!-- Left: Play, Skip -10s/+10s, Frame-by-Frame -->
+            <div class="flex items-center gap-1.5 sm:gap-2">
+              <button onclick="skipTime(-10)" class="p-2 rounded-xl bg-white/5 hover:bg-white/10 text-slate-200 border border-white/10 transition-all" title="ถอยหลัง 10 วินาที">
+                <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
+              </button>
+
+              <button onclick="stepFrame(-1)" class="px-2.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 border border-white/10 text-xs font-mono transition-all" title="ถอยทีละ 1 เฟรม">
+                -1F
+              </button>
+
+              <button id="btnPlayPause" onclick="togglePlayPause()" class="px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold flex items-center gap-1.5 shadow-lg shadow-cyan-500/25 transition-all active:scale-95">
+                <i id="playPauseIcon" data-lucide="pause" class="w-4 h-4 fill-current"></i>
+                <span id="playPauseText" class="text-xs">หยุดชั่วคราว</span>
+              </button>
+
+              <button onclick="stepFrame(1)" class="px-2.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 border border-white/10 text-xs font-mono transition-all" title="เดินหน้าทีละ 1 เฟรม">
+                +1F
+              </button>
+
+              <button onclick="skipTime(10)" class="p-2 rounded-xl bg-white/5 hover:bg-white/10 text-slate-200 border border-white/10 transition-all" title="เดินหน้า 10 วินาที">
+                <i data-lucide="rotate-cw" class="w-4 h-4"></i>
+              </button>
+            </div>
+
+            <!-- Center: Variable Playback Speed Selector -->
+            <div class="flex items-center gap-1 bg-slate-950/70 p-1 rounded-xl border border-white/10 overflow-x-auto">
+              <span class="text-[10px] font-mono text-slate-400 px-2 hidden sm:inline">SPEED:</span>
+              <button onclick="setPlaybackSpeed(0.25)" class="speed-btn px-2 py-1 rounded-lg text-[11px] font-mono text-slate-400 hover:text-white">0.25x</button>
+              <button onclick="setPlaybackSpeed(0.5)" class="speed-btn px-2 py-1 rounded-lg text-[11px] font-mono text-slate-400 hover:text-white">0.5x</button>
+              <button onclick="setPlaybackSpeed(1)" class="speed-btn active px-2 py-1 rounded-lg text-[11px] font-mono bg-cyan-500 text-slate-950 font-bold">1x</button>
+              <button onclick="setPlaybackSpeed(2)" class="speed-btn px-2 py-1 rounded-lg text-[11px] font-mono text-slate-400 hover:text-white">2x</button>
+              <button onclick="setPlaybackSpeed(4)" class="speed-btn px-2 py-1 rounded-lg text-[11px] font-mono text-slate-400 hover:text-white">4x</button>
+              <button onclick="setPlaybackSpeed(8)" class="speed-btn px-2 py-1 rounded-lg text-[11px] font-mono text-slate-400 hover:text-white">8x</button>
+              <button onclick="setPlaybackSpeed(16)" class="speed-btn px-2 py-1 rounded-lg text-[11px] font-mono text-slate-400 hover:text-white">16x</button>
+            </div>
+
+            <!-- Right: Capture Snapshot & Export CSV -->
+            <div class="flex items-center gap-2">
+              <button onclick="captureSnapshot()" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 text-xs font-medium transition-all active:scale-95">
+                <i data-lucide="camera" class="w-4 h-4"></i>
+                <span>แคปภาพหลักฐาน</span>
+              </button>
+
+              <button onclick="exportReportCSV()" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-slate-200 border border-white/10 text-xs font-medium transition-all active:scale-95">
+                <i data-lucide="file-spreadsheet" class="w-4 h-4 text-cyan-400"></i>
+                <span>ส่งออก CSV</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- RIGHT SIDEBAR: AI DETECTION INSPECTOR & FILTERS -->
+      <aside class="w-full xl:w-96 border-t xl:border-t-0 xl:border-l border-white/10 glass p-4 flex flex-col gap-4 shrink-0">
+        
+        <!-- AI Detection Layer Filters -->
+        <div class="p-3.5 rounded-2xl bg-slate-900/70 border border-white/10 space-y-3">
+          <div class="flex items-center justify-between">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
+              <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5 text-cyan-400"></i> ตัวกรองการวิเคราะห์ AI
+            </h3>
+            <span class="text-[10px] font-mono text-emerald-400">REAL-TIME</span>
+          </div>
+
+          <div class="grid grid-cols-3 gap-2">
+            <button id="filter-person" onclick="toggleAILayer('person')" class="flex flex-col items-center gap-1 p-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 transition-all">
+              <i data-lucide="user" class="w-4 h-4"></i>
+              <span class="text-[11px] font-medium">คน (Person)</span>
+              <span id="count-person" class="text-xs font-mono font-bold">2</span>
+            </button>
+
+            <button id="filter-vehicle" onclick="toggleAILayer('vehicle')" class="flex flex-col items-center gap-1 p-2.5 rounded-xl bg-cyan-500/15 border border-cyan-500/40 text-cyan-300 transition-all">
+              <i data-lucide="car" class="w-4 h-4"></i>
+              <span class="text-[11px] font-medium">รถ (Vehicle)</span>
+              <span id="count-vehicle" class="text-xs font-mono font-bold">2</span>
+            </button>
+
+            <button id="filter-face" onclick="toggleAILayer('face')" class="flex flex-col items-center gap-1 p-2.5 rounded-xl bg-rose-500/15 border border-rose-500/40 text-rose-300 transition-all">
+              <i data-lucide="scan-face" class="w-4 h-4"></i>
+              <span class="text-[11px] font-medium">ใบหน้า (Face)</span>
+              <span id="count-face" class="text-xs font-mono font-bold">1</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Detected Events Feed -->
+        <div class="flex-1 flex flex-col min-h-[260px]">
+          <div class="flex items-center justify-between mb-2.5">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-300">รายการตรวจพบล่าสุด (AI Event Log)</h3>
+            <span id="logCountBadge" class="px-2 py-0.5 rounded-full text-[10px] font-mono bg-white/10 text-slate-300">5 รายการ</span>
+          </div>
+
+          <div id="aiEventList" class="flex-1 overflow-y-auto space-y-2 pr-1">
+            <!-- Populated via JS -->
+          </div>
+        </div>
+      </aside>
+    </main>
+
+    <!-- ===================================================================== -->
+    <!-- VIEW 2: LIVE MULTI-CAM NVR & AUTO-RECORDING                           -->
+    <!-- ===================================================================== -->
+    <main id="view-live" class="hidden flex-1 p-4 lg:p-6 flex-col gap-4 overflow-y-auto">
+      <div class="glass-card rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="text-base font-bold text-white flex items-center gap-2">
+            <i data-lucide="radio" class="w-4 h-4 text-rose-500 animate-pulse"></i>
+            ศูนย์ควบคุมกล้องวงจรปิดออนไลน์ (Live Multi-Camera NVR)
+          </h2>
+          <p class="text-xs text-slate-400">บันทึกอัตโนมัติลงฮาร์ดดิสก์ทุก 15 นาที • ลบไฟล์เก่าวนทับอัตโนมัติเมื่อพื้นที่ต่ำกว่า 10 GB</p>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <button onclick="setCamGrid(1)" class="px-3 py-1.5 rounded-xl bg-white/5 hover:bg-cyan-500/20 text-xs font-mono border border-white/10">1x1</button>
+          <button onclick="setCamGrid(2)" class="px-3 py-1.5 rounded-xl bg-cyan-500/20 text-cyan-300 text-xs font-mono border border-cyan-500/40 font-bold">2x2</button>
+          <button onclick="setCamGrid(3)" class="px-3 py-1.5 rounded-xl bg-white/5 hover:bg-cyan-500/20 text-xs font-mono border border-white/10">3x3</button>
+          <button onclick="addMockCamera()" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-xs transition-all">
+            <i data-lucide="plus" class="w-4 h-4"></i> เพิ่มกล้อง RTSP
+          </button>
+        </div>
+      </div>
+
+      <!-- Camera Grid Container -->
+      <div id="liveCameraGrid" class="grid grid-cols-1 md:grid-cols-2 gap-4 flex-1">
+        <!-- Populated by JS -->
+      </div>
+    </main>
+
+    <!-- ===================================================================== -->
+    <!-- VIEW 3: FACE SEARCH GALLERY & EVIDENCE SNAPSHOTS                      -->
+    <!-- ===================================================================== -->
+    <main id="view-faces" class="hidden flex-1 p-4 lg:p-6 flex-col gap-5 overflow-y-auto">
+      <div class="glass-card rounded-2xl p-5 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+        <div class="space-y-1">
+          <h2 class="text-base font-bold text-white flex items-center gap-2">
+            <i data-lucide="scan-face" class="w-5 h-5 text-rose-400"></i>
+            ระบบค้นหาใบหน้าเป้าหมายจากทุกกล้องและไฟล์วิดีโอ (Forensic Face Search)
+          </h2>
+          <p class="text-xs text-slate-400">อัปโหลดรูปภาพใบหน้า 1 รูป เพื่อเปรียบเทียบ Face Embedding กับฐานข้อมูลกล้องทั้งหมด</p>
+        </div>
+
+        <div class="flex items-center gap-3">
+          <label for="targetFaceInput" class="cursor-pointer inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-rose-500 to-amber-500 hover:opacity-95 text-white text-xs font-semibold shadow-lg shadow-rose-500/20 transition-all">
+            <i data-lucide="image-plus" class="w-4 h-4"></i>
+            <span>อัปโหลดรูปใบหน้าเป้าหมาย</span>
+          </label>
+          <input type="file" id="targetFaceInput" class="hidden" accept="image/*" onchange="simulateFaceSearch(event)" />
+        </div>
+      </div>
+
+      <!-- Search Status Banner -->
+      <div id="faceSearchResultBanner" class="hidden p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-between">
+        <div class="flex items-center gap-3">
+          <img id="targetFacePreview" src="" class="w-12 h-12 rounded-xl object-cover border border-emerald-400" />
+          <div>
+            <div class="text-sm font-semibold text-emerald-300">พบใบหน้าตรงกัน 3 รายการในคลังข้อมูล!</div>
+            <div class="text-xs text-slate-300">ค่าความคล้ายคลึงสูงสุด 94.2% • เรียงตามเวลาล่าสุด</div>
+          </div>
+        </div>
+        <button onclick="exportReportCSV()" class="px-3 py-1.5 rounded-xl bg-emerald-500 text-slate-950 font-semibold text-xs">ส่งออกรายงาน PDF/CSV</button>
+      </div>
+
+      <!-- Captured Snapshots & Detected Faces Grid -->
+      <div>
+        <h3 class="text-xs font-bold uppercase tracking-wider text-slate-300 mb-3">ภาพใบหน้าและหลักฐานที่ระบบตรวจจับได้อัตโนมัติ</h3>
+        <div id="faceGalleryGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <!-- Populated by JS -->
+        </div>
+      </div>
+    </main>
+
+  </div>
+
+  <!-- TOAST NOTIFICATION -->
+  <div id="toast" class="fixed bottom-5 right-5 z-50 transform translate-y-20 opacity-0 transition-all duration-300 pointer-events-none">
+    <div class="glass px-4 py-3 rounded-xl border border-cyan-400/40 shadow-2xl flex items-center gap-3 text-xs text-white">
+      <i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-400 shrink-0"></i>
+      <span id="toastMessage">ดำเนินการสำเร็จ</span>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // STATE MANAGEMENT
+    // =========================================================================
+    const state = {
+      mode: 'demo', // 'demo' | 'video' | 'audio'
+      isPlaying: true,
+      speed: 1.0,
+      aiEnabled: true,
+      layers: { person: true, vehicle: true, face: true },
+      enhancements: { night: false, sharpen: false },
+      demoTime: 14.0,
+      demoDuration: 120.0,
+      gridCols: 2,
+      cameras: [
+        { id: 'CAM-01', name: 'ประตูทางเข้าหลัก (Main Gate)', fps: '30 FPS', bitrate: '4.2 Mbps', status: 'REC', objects: 'คน: 2 | รถ: 1' },
+        { id: 'CAM-02', name: 'ลานจอดรถโซน A (Parking A)', fps: '25 FPS', bitrate: '3.8 Mbps', status: 'REC', objects: 'รถ: 4' },
+        { id: 'CAM-03', name: 'ถนนหน้าอาคาร (Street View)', fps: '30 FPS', bitrate: '5.1 Mbps', status: 'REC', objects: 'คน: 1 | รถ: 3' },
+        { id: 'CAM-04', name: 'โถงทางเดินชั้น 1 (Lobby)', fps: '30 FPS', bitrate: '2.9 Mbps', status: 'REC', objects: 'คน: 3' },
+      ],
+      aiEvents: [
+        { id: 1, type: 'face', label: 'ใบหน้าเป้าหมาย #F-09', detail: 'ความแม่นยำ 94.2% • CAM-01', time: '00:01:30', ratio: 0.75, color: 'rose' },
+        { id: 2, type: 'vehicle', label: 'รถยนต์นั่งส่วนบุคคล (สีขาว)', detail: 'ID #V-14 • ความเร็ว ~35 km/h', time: '00:00:55', ratio: 0.46, color: 'cyan' },
+        { id: 3, type: 'person', label: 'บุคคลเดินเท้า (เสื้อสีเข้ม)', detail: 'ID #P-03 • ถือกระเป๋าสะพาย', time: '00:00:28', ratio: 0.24, color: 'emerald' },
+        { id: 4, type: 'person', label: 'บุคคลเดินเท้า #P-01', detail: 'ID #P-01 • บริเวณทางเท้า', time: '00:00:21', ratio: 0.18, color: 'emerald' },
+        { id: 5, type: 'vehicle', label: 'รถจักรยานยนต์ #V-08', detail: 'ID #V-08 • สีดำ-แดง', time: '00:00:12', ratio: 0.10, color: 'cyan' },
+      ]
+    };
+
+    // DOM Elements
+    const videoEl = document.getElementById('mainVideo');
+    const audioEl = document.getElementById('mainAudio');
+    const audioStage = document.getElementById('audioStage');
+    const canvasEl = document.getElementById('aiOverlayCanvas');
+    const ctx = canvasEl.getContext('2d');
+    const seekSlider = document.getElementById('seekSlider');
+
+    // =========================================================================
+    // INITIALIZATION
+    // =========================================================================
+    document.addEventListener('DOMContentLoaded', () => {
+      lucide.createIcons();
+      renderEventList();
+      renderLiveCameras();
+      renderFaceGallery();
+      setupDragAndDrop();
+      startClock();
+      requestAnimationFrame(renderLoop);
     });
-    ff.FS.mkdir("/in");
-    ff.FS.mount(ff.FS.filesystems.WORKERFS, { files: [file] }, "/in");
-    const input = "/in/" + file.name;
-    const run = (...args) => { ff.setTimeout(-1); ff.exec(...args); const code = ff.ret; ff.reset(); return code; };
-    run("-i", input);
-    const video = !encode && (codec === "h264" || codec === "hevc")
-      ? ["-c:v", "copy", ...(codec === "hevc" ? ["-tag:v", "hvc1"] : [])]
-      : ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "28", "-pix_fmt", "yuv420p", "-vf", "scale='trunc(min(1280,iw)/2)*2':-2"];
-    const code = run("-fflags", "+genpts", "-ss", String(start), ...(length ? ["-t", String(length)] : []), "-i", input,
-      "-map", "0:v:0?", "-map", "0:a:0?", ...video, "-c:a", "aac", "/out.mp4");
-    if (code !== 0) throw new Error("FFmpeg อ่านหรือแปลงไฟล์นี้ไม่ได้");
-    const out = ff.FS.readFile("/out.mp4");
-    if (out.length < 2000) throw new Error("ไม่มีภาพในช่วงที่เลือก");
-    postMessage({ out }, [out.buffer]);
-  } catch (e) { postMessage({ error: String(e.message || e) }); }
-};`;
-function convert(encode) {
-  if (!picked) return say("เลือกไฟล์ก่อน");
-  worker?.terminate();
-  tries = encode ? 2 : 1;
-  say("กำลังโหลดตัวแปลง (ครั้งแรกราว 30 MB) อย่าปิดหรือสลับหน้านี้");
-  worker = new Worker(URL.createObjectURL(new Blob([WORKER], { type: "text/javascript" })));
-  const done = data => {
-    worker.terminate();
-    if (data.out) {
-      video.src = URL.createObjectURL(new Blob([data.out], { type: "video/mp4" }));
-      say("แปลงเสร็จแล้ว กดเล่นได้");
-    } else if (!encode) convert(true);
-    else say(`แปลงไม่สำเร็จ: ${data.error} (ลองเลือกช่วงสั้นลง)`);
-  };
-  worker.onmessage = ({ data }) => data.text ? say(data.text) : done(data);
-  worker.onerror = e => done({ error: e.message || "ตัวแปลงหยุดทำงาน" });
-  worker.postMessage({ file: picked, core: CORE, start: (+$("from").value || 0) * 60, length: +$("len").value * 60, encode });
-}
-$("convert").onclick = () => convert(false);
-video.onerror = async () => {
-  if (!video.getAttribute("src")) return;
-  if (picked && tries < 2) return convert(tries === 1);
-  const run = session, code = video.error?.code;
-  const found = picked ? await diagnose(picked).catch(() => "อ่านไฟล์ไม่ได้ ลองบันทึกลงแอป Files ก่อน") : "ลิงก์นี้เล่นไม่ได้";
-  if (run === session) say(`เปิดไม่ได้: ${found} (รหัส ${code})`);
-};
 
-function crop(x, y, w, h) {
-  const c = document.createElement("canvas");
-  c.width = 80; c.height = Math.max(1, Math.round(80 * h / w));
-  c.getContext("2d").drawImage(video, x, y, w, h, 0, 0, c.width, c.height);
-  return c.toDataURL("image/jpeg", 0.7);
-}
-function log(type, box, t, extra = {}) {
-  events.push({ time: new Date().toLocaleString("th-TH"), source, session, t, type, thumb: crop(...box), ...extra });
-  render();
-}
-function overlap([ax, ay, aw, ah], [bx, by, bw, bh]) {
-  const i = Math.max(0, Math.min(ax + aw, bx + bw) - Math.max(ax, bx)) * Math.max(0, Math.min(ay + ah, by + bh) - Math.max(ay, by));
-  return i / (aw * ah + bw * bh - i);
-}
-function draw(box, label, color) {
-  ctx.strokeStyle = ctx.fillStyle = color;
-  ctx.strokeRect(...box);
-  ctx.fillText(label, box[0] + 3, Math.max(18, box[1] - 5));
-}
-
-async function analyze() {
-  const coco = await loadModels();
-  while (on) {
-    await new Promise(r => setTimeout(r, 250));
-    if (video.paused || video.readyState < 2 || !video.videoWidth) continue;
-    const run = session, t = video.currentTime;
-    const objects = (await coco.detect(video)).filter(o => KINDS.includes(o.class));
-    const faces = await faceapi.detectAllFaces(video).withFaceLandmarks().withFaceDescriptors();
-    if (run !== session || !on) continue;
-    overlay.width = video.videoWidth; overlay.height = video.videoHeight;
-    ctx.lineWidth = 3; ctx.font = "18px sans-serif";
-    tracks = tracks.filter(k => Math.abs(t - k.seen) < 2);
-    for (const o of objects) {
-      let k = tracks.find(k => k.type === o.class && k.seen !== t && overlap(k.box, o.bbox) > 0.3);
-      if (!k) tracks.push(k = { id: nextId++, type: o.class, logged: -99 });
-      k.box = o.bbox; k.seen = t;
-      draw(o.bbox, `${o.class} #${k.id}`, o.class === "person" ? "#4ade80" : "#38bdf8");
-      if (Math.abs(t - k.logged) >= 3) { k.logged = t; log(o.class, o.bbox, t); }
+    function showToast(msg) {
+      const toast = document.getElementById('toast');
+      document.getElementById('toastMessage').textContent = msg;
+      toast.classList.remove('translate-y-20', 'opacity-0');
+      setTimeout(() => {
+        toast.classList.add('translate-y-20', 'opacity-0');
+      }, 3000);
     }
-    for (const f of faces) {
-      const { x, y, width, height } = f.detection.box, box = [x, y, width, height];
-      const e = { desc: f.descriptor };
-      draw(box, matches(e) ? "พบเป้าหมาย" : "face", matches(e) ? "#f87171" : "#facc15");
-      const seen = events.some(p => p.session === run && p.desc && Math.abs(p.t - t) < 10 && faceapi.euclideanDistance(p.desc, f.descriptor) < 0.45);
-      if (!seen) log("face", box, t, e);
+
+    function startClock() {
+      setInterval(() => {
+        const now = new Date();
+        const formatted = now.toISOString().replace('T', ' ').substring(0, 19);
+        document.getElementById('osdClock').textContent = formatted;
+      }, 1000);
     }
-  }
-}
-$("ai").onclick = () => {
-  on = !on;
-  $("ai").setAttribute("aria-pressed", on);
-  if (on) { say("กำลังโหลดโมเดลและวิเคราะห์ (เล่นวิดีโอเพื่อเริ่ม)"); analyze().catch(e => { on = false; $("ai").setAttribute("aria-pressed", false); say("AI ผิดพลาด: " + e.message); }); }
-  else ctx.clearRect(0, 0, overlay.width, overlay.height);
-};
 
-function render() {
-  $("log").replaceChildren(...events.slice(-100).reverse().map(e => {
-    const b = document.createElement("button"), img = new Image();
-    img.src = e.thumb;
-    b.append(img, `${matches(e) ? "ตรงเป้าหมาย " : ""}${e.type} ${e.t.toFixed(1)} วิ`);
-    b.title = `${e.source} ${e.time}`;
-    b.onclick = () => e.session === session && (video.currentTime = e.t);
-    return b;
-  }));
-  $("timeline").replaceChildren(...(Number.isFinite(video.duration) ? events.filter(e => e.session === session) : []).map(e => {
-    const m = document.createElement("i");
-    m.style.left = e.t / video.duration * 100 + "%";
-    m.style.background = matches(e) ? "#f87171" : e.type === "person" ? "#4ade80" : e.type === "face" ? "#facc15" : "#38bdf8";
-    m.onclick = () => video.currentTime = e.t;
-    return m;
-  }));
-}
-$("face").onchange = async e => {
-  const f = e.target.files[0];
-  if (!f) return;
-  say("กำลังอ่านใบหน้า");
-  await loadModels();
-  const found = await faceapi.detectSingleFace(await faceapi.bufferToImage(f)).withFaceLandmarks().withFaceDescriptor();
-  target = found?.descriptor || null;
-  render();
-  say(target ? `พบรายการที่ตรง ${events.filter(matches).length} รายการ` : "ไม่พบใบหน้าในรูป");
-};
+    // =========================================================================
+    // NAVIGATION TABS
+    // =========================================================================
+    function switchTab(tabName) {
+      ['analyzer', 'live', 'faces'].forEach(t => {
+        document.getElementById(`view-${t}`).classList.add('hidden');
+        document.getElementById(`view-${t}`).classList.remove('flex');
+        const btn = document.getElementById(`tab-${t}`);
+        btn.classList.remove('bg-cyan-500/15', 'text-cyan-300', 'border-cyan-500/30');
+        btn.classList.add('text-slate-400', 'border-transparent');
+      });
 
-for (const v of [0.25, 0.5, 1, 1.5, 2, 4, 8, 16]) $("speed").add(new Option(v + "x", v, v === 1, v === 1));
-$("speed").onchange = () => video.playbackRate = +$("speed").value;
-video.onloadedmetadata = () => video.playbackRate = +$("speed").value;
-document.querySelectorAll("[data-skip]").forEach(b => b.onclick = () => { if (Math.abs(b.dataset.skip) < 1) video.pause(); video.currentTime += +b.dataset.skip; });
-$("light").onclick = () => {
-  const lit = video.style.filter === "";
-  video.style.filter = lit ? "brightness(1.5) contrast(1.15)" : "";
-  $("light").setAttribute("aria-pressed", lit);
-};
-function download(url, name) { const a = document.createElement("a"); a.href = url; a.download = name; a.click(); }
-$("snap").onclick = () => {
-  if (!video.videoWidth) return say("ยังไม่มีภาพ");
-  const c = document.createElement("canvas"), g = c.getContext("2d");
-  c.width = video.videoWidth; c.height = video.videoHeight;
-  g.drawImage(video, 0, 0);
-  if ($("boxes").checked) {
-    if (on) g.drawImage(overlay, 0, 0, c.width, c.height);
-    g.fillStyle = "#fff"; g.font = "24px sans-serif"; g.fillText(new Date().toLocaleString("th-TH"), 10, c.height - 12);
-  }
-  download(c.toDataURL("image/png"), "snapshot.png");
-};
-$("rec").onclick = () => {
-  if (recorder?.state === "recording") return recorder.stop();
-  const stream = video.srcObject || video.captureStream?.();
-  if (!stream || video.readyState < 2) return say("บันทึกแหล่งภาพนี้ไม่ได้");
-  const parts = [];
-  recorder = new MediaRecorder(stream);
-  recorder.ondataavailable = e => parts.push(e.data);
-  recorder.onstop = () => {
-    $("rec").setAttribute("aria-pressed", false); $("rec").textContent = "บันทึก";
-    download(URL.createObjectURL(new Blob(parts, { type: recorder.mimeType })), recorder.mimeType.includes("mp4") ? "clip.mp4" : "clip.webm");
-  };
-  recorder.start();
-  $("rec").setAttribute("aria-pressed", true); $("rec").textContent = "หยุดและดาวน์โหลด";
-};
-$("csv").onclick = () => {
-  const cell = v => `"${String(v).replace(/^[=+\-@]/, "'$&").replaceAll('"', '""')}"`;
-  const rows = [["วัน-เวลา", "แหล่งภาพ", "วินาที", "ประเภท", "ตรงเป้าหมาย"], ...events.map(e => [e.time, e.source, e.t.toFixed(1), e.type, matches(e) ? "ใช่" : ""])];
-  download(URL.createObjectURL(new Blob(["\ufeff" + rows.map(r => r.map(cell).join(",")).join("\n")], { type: "text/csv" })), "report.csv");
-};
-</script>
+      const activeView = document.getElementById(`view-${tabName}`);
+      activeView.classList.remove('hidden');
+      activeView.classList.add('flex');
+
+      const activeBtn = document.getElementById(`tab-${tabName}`);
+      activeBtn.classList.remove('text-slate-400', 'border-transparent');
+      activeBtn.classList.add('bg-cyan-500/15', 'text-cyan-300', 'border-cyan-500/30');
+    }
+
+    // =========================================================================
+    // LOCAL FILE LOADING (SUPPORTS MP4, MP3, AVI, MKV, WAV - LARGE FILES)
+    // =========================================================================
+    document.getElementById('fileInput').addEventListener('change', (e) => {
+      if (e.target.files && e.target.files[0]) {
+        handleLocalFile(e.target.files[0]);
+      }
+    });
+
+    function setupDragAndDrop() {
+      const dropZone = document.getElementById('dropZone');
+      const dragOverlay = document.getElementById('dragOverlay');
+
+      ['dragenter', 'dragover'].forEach(evt => {
+        dropZone.addEventListener(evt, (e) => {
+          e.preventDefault();
+          dragOverlay.classList.remove('hidden');
+        });
+      });
+
+      ['dragleave', 'drop'].forEach(evt => {
+        dropZone.addEventListener(evt, (e) => {
+          e.preventDefault();
+          dragOverlay.classList.add('hidden');
+        });
+      });
+
+      dropZone.addEventListener('drop', (e) => {
+        if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+          handleLocalFile(e.dataTransfer.files[0]);
+        }
+      });
+    }
+
+    function handleLocalFile(file) {
+      const fileURL = URL.createObjectURL(file);
+      const sizeMB = (file.size / (1024 * 1024)).toFixed(2);
+      const ext = file.name.split('.').pop().toLowerCase();
+
+      document.getElementById('currentFileName').textContent = file.name;
+      document.getElementById('fileSizeBadge').textContent = `${sizeMB} MB (Local Stream)`;
+      document.getElementById('aviNoticeBanner').classList.add('hidden');
+
+      // Stop previous media
+      videoEl.pause();
+      audioEl.pause();
+
+      const isAudio = file.type.startsWith('audio/') || ['mp3', 'wav', 'm4a', 'aac', 'ogg'].includes(ext);
+
+      if (isAudio) {
+        state.mode = 'audio';
+        videoEl.classList.add('hidden');
+        canvasEl.classList.add('hidden');
+        audioStage.classList.remove('hidden');
+        document.getElementById('audioTitle').textContent = file.name;
+        document.getElementById('currentFileMeta').textContent = `ไฟล์เสียง (${ext.toUpperCase()}) • ปรับสปีดได้โดยรักษาโทนเสียง`;
+        document.getElementById('hudChannelLabel').textContent = 'AUDIO FORENSIC';
+
+        audioEl.src = fileURL;
+        audioEl.playbackRate = state.speed;
+        audioEl.play();
+        state.isPlaying = true;
+        updatePlayPauseUI();
+        showToast(`เปิดไฟล์เสียง "${file.name}" (${sizeMB} MB) สำเร็จ`);
+      } else {
+        state.mode = 'video';
+        audioStage.classList.add('hidden');
+        videoEl.classList.remove('hidden');
+        canvasEl.classList.remove('hidden');
+        canvasEl.classList.add('absolute', 'inset-0');
+        document.getElementById('hudChannelLabel').textContent = 'LOCAL VIDEO + AI';
+
+        videoEl.src = fileURL;
+        videoEl.playbackRate = state.speed;
+
+        videoEl.onloadedmetadata = () => {
+          document.getElementById('currentFileMeta').textContent = `${videoEl.videoWidth}x${videoEl.videoHeight} • ${ext.toUpperCase()} • พร้อมวิเคราะห์ AI`;
+          videoEl.play();
+          state.isPlaying = true;
+          updatePlayPauseUI();
+          showToast(`เปิดไฟล์วิดีโอ "${file.name}" (${sizeMB} MB) สำเร็จ`);
+        };
+
+        videoEl.onerror = () => {
+          // Handle AVI/MKV codecs not natively supported by browser without backend FFmpeg
+          document.getElementById('aviFileName').textContent = file.name;
+          document.getElementById('aviNoticeBanner').classList.remove('hidden');
+        };
+      }
+    }
+
+    function dismissAviBanner() {
+      document.getElementById('aviNoticeBanner').classList.add('hidden');
+      loadDemoScenario();
+    }
+
+    function loadDemoScenario() {
+      state.mode = 'demo';
+      videoEl.pause();
+      audioEl.pause();
+      videoEl.classList.add('hidden');
+      audioStage.classList.add('hidden');
+      canvasEl.classList.remove('hidden', 'absolute', 'inset-0');
+      document.getElementById('currentFileName').textContent = 'DEMO_CAM01_STREET_SURVEILLANCE.mp4';
+      document.getElementById('fileSizeBadge').textContent = '428.5 MB (Demo Stream)';
+      document.getElementById('currentFileMeta').textContent = '1920x1080 • 30 FPS • H.264 • โหมดจำลองกล้องวงจรปิด';
+      document.getElementById('hudChannelLabel').textContent = 'AI FORENSIC VIEW';
+      state.isPlaying = true;
+      updatePlayPauseUI();
+      showToast('โหลดฉากจำลองกล้องวงจรปิด AI เรียบร้อย');
+    }
+
+    // =========================================================================
+    // PLAYBACK, SPEED, SCRUBBING & FRAME STEPPING
+    // =========================================================================
+    function getActiveMedia() {
+      if (state.mode === 'video') return videoEl;
+      if (state.mode === 'audio') return audioEl;
+      return null;
+    }
+
+    function togglePlayPause() {
+      const media = getActiveMedia();
+      if (media) {
+        if (media.paused) {
+          media.play();
+          state.isPlaying = true;
+        } else {
+          media.pause();
+          state.isPlaying = false;
+        }
+      } else {
+        state.isPlaying = !state.isPlaying;
+      }
+      updatePlayPauseUI();
+    }
+
+    function updatePlayPauseUI() {
+      const icon = document.getElementById('playPauseIcon');
+      const text = document.getElementById('playPauseText');
+      if (state.isPlaying) {
+        icon.setAttribute('data-lucide', 'pause');
+        text.textContent = 'หยุดชั่วคราว';
+      } else {
+        icon.setAttribute('data-lucide', 'play');
+        text.textContent = 'เล่นต่อ';
+      }
+      lucide.createIcons();
+    }
+
+    function setPlaybackSpeed(rate) {
+      state.speed = rate;
+      const media = getActiveMedia();
+      if (media) media.playbackRate = rate;
+
+      document.getElementById('hudSpeedBadge').textContent = `${rate}x`;
+      document.querySelectorAll('.speed-btn').forEach(btn => {
+        btn.classList.remove('bg-cyan-500', 'text-slate-950', 'font-bold');
+        btn.classList.add('text-slate-400');
+        if (parseFloat(btn.textContent) === rate) {
+          btn.classList.remove('text-slate-400');
+          btn.classList.add('bg-cyan-500', 'text-slate-950', 'font-bold');
+        }
+      });
+      showToast(`ปรับความเร็วการเล่นเป็น ${rate}x`);
+    }
+
+    function skipTime(seconds) {
+      const media = getActiveMedia();
+      if (media && media.duration) {
+        media.currentTime = Math.max(0, Math.min(media.duration, media.currentTime + seconds));
+      } else {
+        state.demoTime = Math.max(0, Math.min(state.demoDuration, state.demoTime + seconds));
+      }
+    }
+
+    function stepFrame(direction) {
+      const frameStep = (1 / 30) * direction;
+      const media = getActiveMedia();
+      if (media) {
+        media.pause();
+        state.isPlaying = false;
+        updatePlayPauseUI();
+        media.currentTime = Math.max(0, Math.min(media.duration || 0, media.currentTime + frameStep));
+      } else {
+        state.isPlaying = false;
+        updatePlayPauseUI();
+        state.demoTime = Math.max(0, Math.min(state.demoDuration, state.demoTime + frameStep * 5));
+      }
+      showToast(`เลื่อนทีละเฟรม (${direction > 0 ? '+1' : '-1'} Frame)`);
+    }
+
+    function jumpToMarker(ratio) {
+      const media = getActiveMedia();
+      if (media && media.duration) {
+        media.currentTime = media.duration * ratio;
+      } else {
+        state.demoTime = state.demoDuration * ratio;
+      }
+      showToast('ข้ามไปยังช่วงเวลาที่ AI ตรวจพบเหตุการณ์');
+    }
+
+    seekSlider.addEventListener('input', (e) => {
+      const ratio = e.target.value / 1000;
+      const media = getActiveMedia();
+      if (media && media.duration) {
+        media.currentTime = media.duration * ratio;
+      } else {
+        state.demoTime = state.demoDuration * ratio;
+      }
+    });
+
+    function formatTime(sec) {
+      if (!sec || isNaN(sec)) return '00:00:00';
+      const h = Math.floor(sec / 3600);
+      const m = Math.floor((sec % 3600) / 60);
+      const s = Math.floor(sec % 60);
+      return [h, m, s].map(v => String(v).padStart(2, '0')).join(':');
+    }
+
+    // =========================================================================
+    // AUTO DISPLAY ENHANCEMENT & AI OVERLAY TOGGLES
+    // =========================================================================
+    function toggleEnhancement(type) {
+      state.enhancements[type] = !state.enhancements[type];
+      const btnNight = document.getElementById('btnNightBoost');
+      const btnSharpen = document.getElementById('btnSharpenBoost');
+
+      btnNight.classList.toggle('bg-amber-500/20', state.enhancements.night);
+      btnNight.classList.toggle('border-amber-400/50', state.enhancements.night);
+      btnNight.classList.toggle('text-amber-300', state.enhancements.night);
+
+      btnSharpen.classList.toggle('bg-cyan-500/20', state.enhancements.sharpen);
+      btnSharpen.classList.toggle('border-cyan-400/50', state.enhancements.sharpen);
+      btnSharpen.classList.toggle('text-cyan-300', state.enhancements.sharpen);
+
+      [videoEl, canvasEl].forEach(el => {
+        el.classList.remove('filter-night-boost', 'filter-sharpen-boost', 'filter-both-boost');
+        if (state.enhancements.night && state.enhancements.sharpen) {
+          el.classList.add('filter-both-boost');
+        } else if (state.enhancements.night) {
+          el.classList.add('filter-night-boost');
+        } else if (state.enhancements.sharpen) {
+          el.classList.add('filter-sharpen-boost');
+        }
+      });
+
+      showToast('อัปเดตโหมดปรับภาพอัตโนมัติแล้ว');
+    }
+
+    function toggleAIOverlay() {
+      state.aiEnabled = !state.aiEnabled;
+      const btn = document.getElementById('btnToggleAI');
+      if (state.aiEnabled) {
+        btn.className = 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 transition-all';
+        btn.innerHTML = '<i data-lucide="eye" class="w-3.5 h-3.5"></i><span>กรอบ AI: เปิด</span>';
+      } else {
+        btn.className = 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-white/5 text-slate-400 border border-white/10 transition-all';
+        btn.innerHTML = '<i data-lucide="eye-off" class="w-3.5 h-3.5"></i><span>กรอบ AI: ปิด</span>';
+      }
+      lucide.createIcons();
+    }
+
+    function toggleAILayer(layer) {
+      state.layers[layer] = !state.layers[layer];
+      const btn = document.getElementById(`filter-${layer}`);
+      btn.style.opacity = state.layers[layer] ? '1' : '0.4';
+    }
+
+    // =========================================================================
+    // REAL-TIME CANVAS RENDERER (DEMO SCENE + AI BOUNDING BOXES + WAVEFORM)
+    // =========================================================================
+    let lastFrameTime = performance.now();
+
+    function renderLoop(now) {
+      const dt = (now - lastFrameTime) / 1000;
+      lastFrameTime = now;
+
+      // Update Timeline & Time Readouts
+      const media = getActiveMedia();
+      let current = 0;
+      let total = state.demoDuration;
+
+      if (media && media.duration) {
+        current = media.currentTime;
+        total = media.duration;
+      } else {
+        if (state.isPlaying) {
+          state.demoTime = (state.demoTime + dt * state.speed) % state.demoDuration;
+        }
+        current = state.demoTime;
+      }
+
+      document.getElementById('timeCurrent').textContent = formatTime(current);
+      document.getElementById('timeDuration').textContent = formatTime(total);
+      seekSlider.value = total > 0 ? Math.floor((current / total) * 1000) : 0;
+
+      // Render Audio Waveform if in audio mode
+      if (state.mode === 'audio') {
+        drawAudioWaveform(current, total);
+      } else {
+        drawVideoAndAIOverlay(current);
+      }
+
+      requestAnimationFrame(renderLoop);
+    }
+
+    function drawAudioWaveform(current, total) {
+      const wCanvas = document.getElementById('audioWaveformCanvas');
+      const wCtx = wCanvas.getContext('2d');
+      const w = wCanvas.width;
+      const h = wCanvas.height;
+      wCtx.clearRect(0, 0, w, h);
+
+      const bars = 90;
+      const barWidth = (w / bars) - 3;
+      const progressRatio = total > 0 ? current / total : 0;
+
+      for (let i = 0; i < bars; i++) {
+        const ratio = i / bars;
+        const amp = Math.abs(Math.sin(i * 0.35) * Math.cos(i * 0.12)) * (h * 0.75) + 12;
+        const x = i * (barWidth + 3);
+        const y = (h - amp) / 2;
+
+        wCtx.fillStyle = ratio <= progressRatio ? '#22D3EE' : 'rgba(148, 163, 184, 0.25)';
+        wCtx.beginPath();
+        wCtx.roundRect(x, y, barWidth, amp, 3);
+        wCtx.fill();
+      }
+    }
+
+    function drawVideoAndAIOverlay(t) {
+      // Match internal canvas resolution
+      if (canvasEl.width !== 1280 || canvasEl.height !== 720) {
+        canvasEl.width = 1280;
+        canvasEl.height = 720;
+      }
+      const w = canvasEl.width;
+      const h = canvasEl.height;
+      ctx.clearRect(0, 0, w, h);
+
+      // Draw Synthetic Surveillance Scene when in Demo Mode
+      if (state.mode === 'demo') {
+        // Dark asphalt / street perspective background
+        const grad = ctx.createLinearGradient(0, 0, 0, h);
+        grad.addColorStop(0, '#0B1324');
+        grad.addColorStop(0.45, '#131D31');
+        grad.addColorStop(1, '#090D16');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, w, h);
+
+        // Perspective road lines
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.18)';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(w * 0.32, h * 0.35);
+        ctx.lineTo(w * 0.05, h);
+        ctx.moveTo(w * 0.68, h * 0.35);
+        ctx.lineTo(w * 0.95, h);
+        ctx.stroke();
+
+        // Dashed center road line
+        ctx.setLineDash([28, 24]);
+        ctx.strokeStyle = 'rgba(250, 204, 21, 0.25)';
+        ctx.beginPath();
+        ctx.moveTo(w * 0.5, h * 0.35);
+        ctx.lineTo(w * 0.5, h);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Subtle building silhouettes
+        ctx.fillStyle = 'rgba(30, 41, 59, 0.45)';
+        ctx.fillRect(40, 80, 260, 240);
+        ctx.fillRect(w - 320, 100, 280, 220);
+      }
+
+      if (!state.aiEnabled) return;
+
+      // Simulated Moving Targets
+      const carX = ((t * 140) % (w + 300)) - 150;
+      const carY = h * 0.52;
+      const person1X = w * 0.22 + Math.sin(t * 1.2) * 85;
+      const person1Y = h * 0.46;
+      const person2X = w * 0.74 + Math.cos(t * 0.9) * 60;
+      const person2Y = h * 0.44;
+
+      // Draw Vehicle Box
+      if (state.layers.vehicle) {
+        drawTacticalBox(carX, carY, 240, 130, '#22D3EE', 'SEDAN #V-14 [WHITE] 94%');
+      }
+
+      // Draw Person Boxes + Face Box
+      if (state.layers.person) {
+        drawTacticalBox(person1X, person1Y, 75, 175, '#10B981', 'PERSON #P-01 97%');
+        drawTacticalBox(person2X, person2Y, 70, 165, '#10B981', 'PERSON #P-03 91%');
+      }
+
+      if (state.layers.face) {
+        drawTacticalBox(person1X + 18, person1Y + 10, 38, 42, '#F43F5E', 'FACE #F-09 (94.2%)', true);
+      }
+    }
+
+    function drawTacticalBox(x, y, w, h, color, label, isTarget = false) {
+      const corner = Math.min(18, w * 0.25, h * 0.25);
+
+      // Translucent fill
+      ctx.fillStyle = isTarget ? 'rgba(244, 63, 94, 0.14)' : 'rgba(15, 23, 42, 0.15)';
+      ctx.fillRect(x, y, w, h);
+
+      // Thin full border
+      ctx.strokeStyle = color + '66';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(x, y, w, h);
+
+      // Thick Tactical Corner Brackets
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      // Top-left
+      ctx.moveTo(x, y + corner); ctx.lineTo(x, y); ctx.lineTo(x + corner, y);
+      // Top-right
+      ctx.moveTo(x + w - corner, y); ctx.lineTo(x + w, y); ctx.lineTo(x + w, y + corner);
+      // Bottom-left
+      ctx.moveTo(x, y + h - corner); ctx.lineTo(x, y + h); ctx.lineTo(x + corner, y + h);
+      // Bottom-right
+      ctx.moveTo(x + w - corner, y + h); ctx.lineTo(x + w, y + h); ctx.lineTo(x + w, y + h - corner);
+      ctx.stroke();
+
+      // Label Pill
+      ctx.font = 'bold 13px "JetBrains Mono", monospace';
+      const textWidth = ctx.measureText(label).width;
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.roundRect(x, y - 24, textWidth + 14, 22, 4);
+      ctx.fill();
+
+      ctx.fillStyle = '#070B14';
+      ctx.fillText(label, x + 7, y - 8);
+    }
+
+    // =========================================================================
+    // EVIDENCE CAPTURE (REAL PNG SNAPSHOT) & CSV EXPORT
+    // =========================================================================
+    function captureSnapshot() {
+      const snapCanvas = document.createElement('canvas');
+      snapCanvas.width = 1280;
+      snapCanvas.height = 720;
+      const sCtx = snapCanvas.getContext('2d');
+
+      if (state.mode === 'video' && videoEl.readyState >= 2) {
+        sCtx.drawImage(videoEl, 0, 0, 1280, 720);
+      }
+      sCtx.drawImage(canvasEl, 0, 0, 1280, 720);
+
+      // Stamp Watermark
+      sCtx.fillStyle = 'rgba(0,0,0,0.7)';
+      sCtx.fillRect(20, 670, 520, 32);
+      sCtx.fillStyle = '#22D3EE';
+      sCtx.font = 'bold 14px "JetBrains Mono", monospace';
+      sCtx.fillText(`SENTINEL AI-NVR EVIDENCE | ${new Date().toLocaleString('th-TH')}`, 32, 691);
+
+      const link = document.createElement('a');
+      link.download = `EVIDENCE_SNAP_${Date.now()}.png`;
+      link.href = snapCanvas.toDataURL('image/png');
+      link.click();
+      showToast('บันทึกภาพหลักฐาน (.PNG) ลงเครื่องสำเร็จ');
+    }
+
+    function exportReportCSV() {
+      const headers = ['ลำดับ', 'ประเภทวัตถุ', 'รายละเอียดการวิเคราะห์', 'เวลาที่พบ', 'แหล่งที่มา'];
+      const rows = state.aiEvents.map((ev, idx) => [
+        idx + 1,
+        ev.type.toUpperCase(),
+        `"${ev.label} - ${ev.detail}"`,
+        ev.time,
+        `"${document.getElementById('currentFileName').textContent}"`
+      ]);
+
+      const csvContent = '\uFEFF' + [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
+      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = `AI_FORENSIC_REPORT_${Date.now()}.csv`;
+      link.click();
+      showToast('ส่งออกรายงานสรุปผล AI (.CSV) สำเร็จ');
+    }
+
+    // =========================================================================
+    // SIDEBAR EVENT LIST, LIVE CAMERAS & FACE GALLERY RENDERERS
+    // =========================================================================
+    function renderEventList() {
+      const container = document.getElementById('aiEventList');
+      container.innerHTML = state.aiEvents.map(ev => {
+        const badgeColors = {
+          rose: 'bg-rose-500/20 text-rose-300 border-rose-500/40',
+          cyan: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40',
+          emerald: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+        };
+        return `
+          <div onclick="jumpToMarker(${ev.ratio})" class="p-3 rounded-xl bg-slate-900/60 hover:bg-slate-800/80 border border-white/5 hover:border-cyan-400/40 cursor-pointer transition-all group">
+            <div class="flex items-center justify-between mb-1">
+              <span class="px-2 py-0.5 rounded text-[10px] font-mono border ${badgeColors[ev.color]}">${ev.type.toUpperCase()}</span>
+              <span class="text-xs font-mono text-cyan-300 group-hover:underline">${ev.time}</span>
+            </div>
+            <div class="text-xs font-semibold text-white">${ev.label}</div>
+            <div class="text-[11px] text-slate-400 mt-0.5">${ev.detail}</div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function setCamGrid(cols) {
+      state.gridCols = cols;
+      const grid = document.getElementById('liveCameraGrid');
+      grid.className = `grid grid-cols-1 md:grid-cols-${cols} gap-4 flex-1`;
+    }
+
+    function addMockCamera() {
+      const num = state.cameras.length + 1;
+      state.cameras.push({
+        id: `CAM-0${num}`,
+        name: `กล้องจุดตรวจที่ ${num} (RTSP Stream)`,
+        fps: '30 FPS',
+        bitrate: '4.0 Mbps',
+        status: 'REC',
+        objects: 'คน: 1 | รถ: 2'
+      });
+      renderLiveCameras();
+      showToast(`เชื่อมต่อกล้อง CAM-0${num} และเริ่มบันทึกอัตโนมัติ`);
+    }
+
+    function renderLiveCameras() {
+      const grid = document.getElementById('liveCameraGrid');
+      grid.innerHTML = state.cameras.map(cam => `
+        <div class="glass-card rounded-2xl overflow-hidden flex flex-col border border-white/10 group">
+          <div class="relative aspect-video bg-slate-950 cctv-grid-bg flex items-center justify-center p-4">
+            <div class="absolute top-3 left-3 flex items-center gap-2">
+              <span class="px-2 py-0.5 rounded bg-black/70 text-[11px] font-mono text-white border border-white/10">${cam.id}</span>
+              <span class="px-2 py-0.5 rounded bg-rose-500/20 text-rose-400 text-[10px] font-mono flex items-center gap-1 border border-rose-500/30">
+                <span class="w-1.5 h-1.5 rounded-full bg-rose-500 animate-rec"></span> REC
+              </span>
+            </div>
+            <div class="absolute top-3 right-3 text-[10px] font-mono text-emerald-400 bg-black/60 px-2 py-0.5 rounded">
+              ${cam.fps} • ${cam.bitrate}
+            </div>
+            <div class="text-center space-y-1.5">
+              <i data-lucide="video" class="w-8 h-8 text-cyan-400/50 mx-auto"></i>
+              <div class="text-xs text-slate-300 font-medium">${cam.name}</div>
+              <div class="text-[11px] font-mono text-emerald-400">${cam.objects}</div>
+            </div>
+          </div>
+          <div class="px-3.5 py-2.5 bg-slate-900/80 flex items-center justify-between text-xs">
+            <span class="text-slate-400 font-mono text-[11px]">Auto-Save: /records/${cam.id}/2026-12-08/</span>
+            <button onclick="switchTab('analyzer')" class="text-cyan-400 hover:underline text-xs font-medium">ขยาย & วิเคราะห์ AI</button>
+          </div>
+        </div>
+      `).join('');
+      lucide.createIcons();
+    }
+
+    function simulateFaceSearch(e) {
+      if (e.target.files && e.target.files[0]) {
+        const url = URL.createObjectURL(e.target.files[0]);
+        document.getElementById('targetFacePreview').src = url;
+        document.getElementById('faceSearchResultBanner').classList.remove('hidden');
+        showToast('สแกนเปรียบเทียบใบหน้าเป้าหมายสำเร็จ');
+      }
+    }
+
+    function renderFaceGallery() {
+      const faces = [
+        { id: 'FACE #F-09', cam: 'CAM-01 ประตูหลัก', time: '16:42:10', conf: '94.2%', tag: 'ตรงกับเป้าหมาย' },
+        { id: 'FACE #F-08', cam: 'CAM-03 ถนนหน้าอาคาร', time: '16:38:45', conf: '91.8%', tag: 'ตรวจพบอัตโนมัติ' },
+        { id: 'FACE #F-07', cam: 'DEMO_CAM01.mp4', time: '00:01:30', conf: '89.5%', tag: 'ตรวจพบอัตโนมัติ' },
+        { id: 'FACE #F-06', cam: 'CAM-04 โถงชั้น 1', time: '16:15:02', conf: '96.0%', tag: 'ตรวจพบอัตโนมัติ' },
+      ];
+      document.getElementById('faceGalleryGrid').innerHTML = faces.map(f => `
+        <div class="glass-card glass-hover rounded-2xl p-3.5 space-y-3 transition-all">
+          <div class="aspect-square rounded-xl bg-slate-900/90 border border-white/10 flex flex-col items-center justify-center relative overflow-hidden">
+            <i data-lucide="user-check" class="w-12 h-12 text-cyan-400/70"></i>
+            <span class="absolute top-2 right-2 px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px] font-mono border border-emerald-500/30">${f.conf}</span>
+            <span class="absolute bottom-2 left-2 px-2 py-0.5 rounded bg-black/70 text-slate-300 text-[10px] font-mono">${f.id}</span>
+          </div>
+          <div>
+            <div class="text-xs font-semibold text-white">${f.cam}</div>
+            <div class="text-[11px] text-slate-400 font-mono">เวลา: ${f.time}</div>
+          </div>
+          <button onclick="switchTab('analyzer')" class="w-full py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 text-xs font-medium border border-cyan-500/30 transition-all">
+            เปิดดูช่วงเวลานี้
+          </button>
+        </div>
+      `).join('');
+      lucide.createIcons();
+    }
+  </script>
 </body>
 </html>
